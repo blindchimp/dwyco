@@ -397,6 +397,55 @@ Page {
 
 
             RoundButton {
+                id: pending_review
+                anchors.top: img.top
+                anchors.left: img.left
+                anchors.margins: mm(.5)
+                visible: IS_QD === 0 && SENT === 1 && IS_FILE === 1 && REVIEW_RESULTS == "Unknown" && themsglist.uid === the_man
+                icon.source: mi("ic_cloud_done_black_24dp.png")
+                onClicked: {
+                    if(pending_review_msg.state == "moveIn")
+                        pending_review_msg.state = "moveOut"
+                    else
+                        pending_review_msg.state = "moveIn"
+                }
+                z: 10
+
+                Label {
+                    id: pending_review_msg
+                    visible: x > -width
+                    x: -width
+                    state: "moveIn"
+                    text: "Uploaded ok, under review..."
+                    color: amber_light
+                    style: Text.Outline
+                    styleColor: "black"
+
+                    states: [
+                        State {
+                            name: "moveOut";
+                            PropertyChanges { target: pending_review_msg; x: pending_review.width ; y: 0 }
+                        },
+                        State {
+                            name: "moveIn";
+                            PropertyChanges { target: pending_review_msg; x: -width; y: 0 }
+                        }
+                    ]
+
+                    transitions: [
+                        Transition {
+                            to: "moveOut"
+                            NumberAnimation { properties: "x,y"; easing.type: Easing.InOutQuad; duration: 400; loops: 1 }
+                        },
+                        Transition {
+                            to: "moveIn"
+                            NumberAnimation { properties: "x,y"; easing.type: Easing.InOutQuad; duration: 400; loops: 1 }
+                        }
+                    ]
+                }
+            }
+
+            RoundButton {
                 id: has_geo_info
                 icon.source: {
 
