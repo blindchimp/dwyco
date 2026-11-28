@@ -16,6 +16,12 @@ Page {
     property int inh_content_warning: 1
     property bool show_warning : false
 
+    // while a modal dialog is up, the page underneath must not react to a
+    // drag that starts on the dialog (android otherwise still flicks it).
+    readonly property bool dialog_open: warn.visible || obliterate_help.visible
+        || obliterate_in_group.visible || obliterate_confirm1.visible
+        || obliterate_confirm2.visible || obliterate_error_dialog.visible
+
     header: SimpleToolbar {
 
     }
@@ -96,6 +102,26 @@ Page {
         anchors.margins: mm(2)
         clip: true
         ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+        // ScrollView's contentItem is a Flickable, but typed as an Item here,
+        // so freeze it with a Binding rather than a direct property write.
+        Binding {
+            target: settings_scroll.contentItem
+            property: "interactive"
+            value: !dialog_open
+        }
+        // android otherwise lets the whole page be dragged past its edges
+        // (and sideways) and then snaps it back.
+        Binding {
+            target: settings_scroll.contentItem
+            property: "boundsBehavior"
+            value: Flickable.StopAtBounds
+        }
+        Binding {
+            target: settings_scroll.contentItem
+            property: "flickableDirection"
+            value: Flickable.VerticalFlick
+        }
 
         ColumnLayout {
             width: settings_scroll.availableWidth
