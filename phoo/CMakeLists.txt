@@ -216,6 +216,7 @@ qt_add_qml_module(phoo
         TransferToolButton.qml
         Warning.qml
         TextFieldX.qml
+        TextEditingBar.qml
         VidCamPreview.qml
         CallButtons.qml
         DwycoVidRec.qml
