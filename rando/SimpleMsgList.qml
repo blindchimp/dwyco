@@ -657,6 +657,7 @@ scrolling in the listview or doesn't recognizing the swipe.
         }
 
         core.send_simple_cam_pic(the_man, "for review", filename)
+        themsglist.reload_model()
 
     }
     Pane {
