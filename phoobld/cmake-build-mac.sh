@@ -1,5 +1,5 @@
 #!/bin/sh
-QTVERS=6.11.1
+QTVERS=6.12.1
 export PATH=~/Qt/$QTVERS/macos/bin:$PATH
 export CMAKE_CXX_COMPILER_LAUNCHER=ccache
 
