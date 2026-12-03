@@ -641,6 +641,12 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
     case DWYCO_SE_MSG_DOWNLOAD_PROGRESS:
         emit TheDwycoCore->msg_recv_progress(str_data, huid, namestr, extra_arg);
         break;
+    case DWYCO_SE_MSG_ATTACHMENT_RECEIVE_START:
+    case DWYCO_SE_MSG_ATTACHMENT_RECEIVE_STATUS:
+    case DWYCO_SE_MSG_ATTACHMENT_RECEIVE_OK:
+    case DWYCO_SE_MSG_ATTACHMENT_RECEIVE_FAILED:
+        emit TheDwycoCore->incoming_attachment_status(cmd, huid, str_data, namestr, extra_arg);
+        break;
     case DWYCO_SE_MSG_DOWNLOAD_START:
     case DWYCO_SE_MSG_DOWNLOAD_FAILED:
     case DWYCO_SE_MSG_DOWNLOAD_FETCHING_ATTACHMENT:
@@ -739,7 +745,9 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
         reload_conv_list();
         break;
     case DWYCO_SE_TOX_FRIEND_NAME:
-        // tox friend name changed — re-resolve display name
+        // tox friend name changed — refresh the friend list and re-resolve
+        // display names everywhere else
+        emit TheDwycoCore->tox_friend_name_changed(huid);
         emit TheDwycoCore->sys_uid_resolved(huid);
         break;
     case DWYCO_SE_TOX_FRIEND_STATUS:
@@ -775,6 +783,9 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
     case DWYCO_SE_TOX_FRIEND_USER_STATUS:
         emit TheDwycoCore->sys_uid_resolved(huid);
         emit TheDwycoCore->tox_friend_user_status_changed(huid, QString::fromUtf8(namestr));
+        break;
+    case DWYCO_SE_TOX_FRIEND_STATUS_MESSAGE:
+        emit TheDwycoCore->tox_friend_status_message_changed(huid);
         break;
     case DWYCO_SE_TOX_AVATAR:
         // tox friend avatar received/changed/removed: refresh the
@@ -2210,7 +2221,7 @@ DwycoCore::init()
         } else {
             set_tox_enabled(true);
             dwyco_enable_tox("tox_save.tox");
-            set_user_status_impl(QStringLiteral("none"));
+            apply_user_tox_status();
             update_tox_self_address(tox_get_self_address());
             update_tox_self_name(tox_get_name());
         }
@@ -2258,6 +2269,8 @@ DwycoCore::init()
     connect(this, SIGNAL(msg_recv_state(int,QString,QString)), mlm, SLOT(msg_recv_status(int,QString,QString)));
     connect(this, SIGNAL(mid_tag_changed(QString)), mlm, SLOT(mid_tag_changed(QString)));
     connect(this, SIGNAL(msg_recv_progress(QString,QString,QString,int)), mlm, SLOT(msg_recv_progress(QString,QString,QString,int)));
+    connect(this, SIGNAL(msg_progress(QString,QString,QString,int)), mlm, SLOT(msg_send_progress(QString,QString,QString,int)));
+    connect(this, SIGNAL(msg_send_status(int,QString,QString)), mlm, SLOT(msg_send_status(int,QString,QString)));
     connect(this, SIGNAL(msg_pull_ok(QByteArray,QString)), mlm, SLOT(invalidate_mid(QByteArray,QString)));
     connect(this, SIGNAL(msg_tag_change_global(QByteArray,QString)), mlm, SLOT(invalidate_mid_or_reload(QByteArray,QString)));
     connect(this, &DwycoCore::msg_tag_change_global, Conv_sort_proxy, []() {
@@ -3128,7 +3141,7 @@ DwycoCore::enable_tox()
         return;
     set_tox_enabled(true);
     dwyco_enable_tox("tox_save.tox");
-    set_user_status_impl(QStringLiteral("none"));
+    apply_user_tox_status();
     update_tox_self_address(tox_get_self_address());
     update_tox_self_name(tox_get_name());
     reload_conv_list();
@@ -3247,18 +3260,59 @@ DwycoCore::set_user_status_impl(const QString& status)
     emit tox_user_status_changed(status);
 }
 
+// the settings key the remembered status lives under. it is per identity,
+// so switching tox identities doesn't carry the status over.
+QString
+DwycoCore::user_tox_status_key()
+{
+    QString pk = tox_get_self_public_key();
+    if(pk.isEmpty())
+        return QString();
+    return QStringLiteral("tox_user_status_") + pk;
+}
+
+// the tox save file carries a status byte, so a status that was set at
+// some point (eg. "away" by the auto-away) comes back when the identity
+// is loaded. the status the user actually chose is what we remember, so
+// re-apply it whenever tox comes up.
+void
+DwycoCore::apply_user_tox_status()
+{
+    m_user_tox_status = "none";
+    QString key = user_tox_status_key();
+    if(!key.isEmpty())
+    {
+        QString s = get_local_setting(key);
+        if(s == "none" || s == "away" || s == "busy")
+            m_user_tox_status = s;
+    }
+    set_user_status_impl(m_user_tox_status);
+    // whatever the auto-away was doing is over, the status the user chose
+    // is the one that counts now.
+    if(m_is_auto_away)
+    {
+        m_is_auto_away = false;
+        emit auto_away_state_changed(false);
+    }
+}
+
 int
 DwycoCore::tox_set_user_status(const QString& status)
 {
+    if(status != "none" && status != "away" && status != "busy")
+        return 0;
     set_user_status_impl(status);
-    if(m_auto_away_enabled)
+    // this is the user picking a status, so this is the one that gets
+    // remembered. the auto-away never comes through here, so it can never
+    // overwrite what the user chose.
+    m_user_tox_status = status;
+    QString key = user_tox_status_key();
+    if(!key.isEmpty())
+        set_local_setting(key, status);
+    if(m_is_auto_away)
     {
-        m_saved_tox_status = status;
-        if(m_is_auto_away)
-        {
-            m_is_auto_away = false;
-            emit auto_away_state_changed(false);
-        }
+        m_is_auto_away = false;
+        emit auto_away_state_changed(false);
     }
     return 1;
 }
@@ -3369,6 +3423,12 @@ DwycoCore::tox_unlock(const QString& pw)
     int ret = dwyco_tox_unlock(bpw.constData(), bpw.length());
     if(ret)
     {
+        // this is the path where the identity actually comes up when the
+        // save is password protected. the save file carries a status byte,
+        // so the identity that just came up may be sitting in a stale
+        // status (eg. "away" left behind by the auto-away). re-apply the
+        // status the user actually chose.
+        apply_user_tox_status();
         update_tox_self_address(tox_get_self_address());
         update_tox_self_name(tox_get_name());
         reload_conv_list();
@@ -3808,8 +3868,10 @@ DwycoCore::dwyco_activity_callback(int /*timeout*/)
         return;
     if(TheDwycoCore->m_is_auto_away)
         return;
-    TheDwycoCore->m_saved_tox_status = TheDwycoCore->tox_get_user_status();
-    if (TheDwycoCore->m_saved_tox_status == "busy" || TheDwycoCore->m_saved_tox_status == "away")
+    // the status the user picked explicitly always wins: if they said
+    // "busy" or "away", don't second guess it. note the status the auto-away
+    // sets is transient, it is never stored, so it can't survive a restart.
+    if(TheDwycoCore->m_user_tox_status != "none")
         return;
     TheDwycoCore->set_user_status_impl(QStringLiteral("away"));
     TheDwycoCore->m_is_auto_away = true;
@@ -3826,7 +3888,7 @@ DwycoCore::eventFilter(QObject *obj, QEvent *event)
     {
         if(m_is_auto_away)
         {
-            set_user_status_impl(m_saved_tox_status);
+            set_user_status_impl(m_user_tox_status);
             m_is_auto_away = false;
             emit auto_away_state_changed(false);
         }
@@ -3841,7 +3903,6 @@ DwycoCore::start_auto_away()
 {
     if(!m_tox_enabled || !m_auto_away_enabled)
         return;
-    m_saved_tox_status = tox_get_user_status();
     m_is_auto_away = false;
     if(m_auto_away_timeout > 0)
         dwyco_enable_activity_checking(1, m_auto_away_timeout, dwyco_activity_callback);
@@ -3855,7 +3916,7 @@ DwycoCore::stop_auto_away()
     qGuiApp->removeEventFilter(this);
     if(m_is_auto_away)
     {
-        set_user_status_impl(m_saved_tox_status);
+        set_user_status_impl(m_user_tox_status);
         m_is_auto_away = false;
     }
 }
@@ -3990,6 +4051,29 @@ DwycoCore::is_queued_message(QString mid)
     if(ret)
         dwyco_list_release(l);
     return ret;
+}
+
+QVariantMap
+DwycoCore::qd_msg_info(QString pers_id)
+{
+    QVariantMap info;
+    QByteArray bmid = pers_id.toLatin1();
+    DWYCO_SAVED_MSG_LIST sm;
+    if(!dwyco_qd_message_to_body(&sm, bmid.constData(), bmid.length()))
+        return info;
+
+    simple_scoped qsm(sm);
+    QByteArray user_fn;
+    qint64 size = 0;
+    int is_image = 0;
+    if(!msg_body_file_info(qsm, user_fn, size, is_image))
+        return info;
+
+    info["file_name"] = QString::fromUtf8(user_fn);
+    info["file_size"] = (double)size;
+    info["is_image"] = is_image;
+    info["has_file"] = 1;
+    return info;
 }
 
 int

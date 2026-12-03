@@ -7,9 +7,9 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 set(DWYCO_CONFDIR phoo_cmake)
-set(PHOO_VERSION "4.424")
+set(PHOO_VERSION "4.430")
 set(PHOO_VERSION_NAME ${PHOO_VERSION})
-set(PHOO_VERSION_CODE 2000151)
+set(PHOO_VERSION_CODE 2000152)
 set(QT_ANDROID_TARGET_SDK_VERSION 36)
 if (ANDROID)
     include(${ANDROID_SDK_ROOT}/android_openssl/android_openssl.cmake)
@@ -57,7 +57,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui StateMachine QuickControls2 Concur
 # for the main abi being built. the other 3 abi's end up with empty QT_VERSION
 # strings. so we just hard code it for now.
 if(ANDROID)
-   set(QT_VERSION "6.11.2")
+   set(QT_VERSION "6.12.0")
 else()
 execute_process(COMMAND ${QT_QMAKE_EXECUTABLE} -query QT_VERSION OUTPUT_VARIABLE QT_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
 endif()
@@ -212,8 +212,11 @@ qt_add_qml_module(phoo
         FName.qml
         MsgReport.qml
         FileChip.qml
+        SendProgressOverlay.qml
+        TransferToolButton.qml
         Warning.qml
         TextFieldX.qml
+        TextEditingBar.qml
         VidCamPreview.qml
         CallButtons.qml
         DwycoVidRec.qml
@@ -243,6 +246,8 @@ qt_add_qml_module(phoo
         SimpleTrashBrowse.qml
         ToxPage.qml
         ToxAcct.qml
+        ResponsiveRow.qml
+        CollapsibleSection.qml
         PulseLoader.qml
         MsgViewMenu.qml
         MsgViewMenuTrash.qml
@@ -388,11 +393,20 @@ if(APPLE OR IOS)
        Qt6::Widgets
     )
     if(DWYCO_TOXCORE)
-    target_link_libraries(phoo
-        PRIVATE
-       /opt/homebrew/lib/libtoxcore.a
-       /opt/homebrew/lib/libsodium.a
-    )
+    if(IOS)
+        # Built from ../c-toxcore by tox-ios.cmake.
+        target_link_libraries(phoo
+            PRIVATE
+           toxcore_static
+           libsodium::libsodium
+        )
+    else()
+        target_link_libraries(phoo
+            PRIVATE
+           /opt/homebrew/lib/libtoxcore.a
+           /opt/homebrew/lib/libsodium.a
+        )
+    endif()
     endif()
 endif()
 

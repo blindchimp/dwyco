@@ -682,12 +682,15 @@ ApplicationWindow {
             }
         }
 
-        onMsg_send_status: (pers_id, status, recipient) => {
+        onMsg_send_status: (status, recipient, pers_id) => {
             console.log(pers_id, status, recipient)
             //hwtext.text = status
-            if(status == DwycoCore.MSG_SEND_SUCCESS) {
+            if(status === DwycoCore.MSG_SEND_START ||
+                    status === DwycoCore.MSG_SEND_FAIL ||
+                    status === DwycoCore.MSG_SEND_CANCELED ||
+                    status === DwycoCore.MSG_SEND_SUCCESS) {
                 //sound_sent.play()
-                if(themsglist.uid == recipient) {
+                if(recipient === "" || themsglist.uid === recipient) {
                     themsglist.reload_model()
 
                 }

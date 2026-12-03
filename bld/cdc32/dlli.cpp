@@ -3172,6 +3172,9 @@ bounce_mmcall_callback2(MMCall *ammc, int status, void *user_arg, ValidPtr)
     case MMCALL_STARTED:
         dwyco_status = DWYCO_CALLDISP_STARTED;
         break;
+    case MMCALL_TRYING_SAC:
+        dwyco_status = DWYCO_CALLDISP_TRYING_SAC;
+        break;
     case MMCALL_ESTABLISHED:
         dwyco_status = DWYCO_CALLDISP_ESTABLISHED;
         break;
@@ -10186,6 +10189,7 @@ dwyco_tox_get_friends_model(DWYCO_TOX_FRIENDS_MODEL *list_out)
         row.append(entry.find("name", tmp) ? tmp : vc(""));
         row.append(entry.find("status", tmp) ? tmp : vc(""));
         row.append(entry.find("user_status", tmp) ? tmp : vc("none"));
+        row.append(entry.find("status_message", tmp) ? tmp : vc(""));
         result.append(row);
     }
     if(list_out)

@@ -118,6 +118,7 @@ public:
         m_auto_away_enabled = false;
         m_auto_away_timeout = 300;
         m_is_auto_away = false;
+        m_user_tox_status = "none";
     }
     static QByteArray My_uid;
     static int Android_migrate;
@@ -142,7 +143,11 @@ public:
         MSG_SEND_SUCCESS = DWYCO_SE_MSG_SEND_SUCCESS,
         MSG_SEND_STATUS = DWYCO_SE_MSG_SEND_STATUS,
         MSG_SEND_DELIVERY_SUCCESS = DWYCO_SE_MSG_SEND_DELIVERY_SUCCESS,
-        MSG_SEND_CANCELED = DWYCO_SE_MSG_SEND_CANCELED
+        MSG_SEND_CANCELED = DWYCO_SE_MSG_SEND_CANCELED,
+        INCOMING_ATTACHMENT_START = DWYCO_SE_MSG_ATTACHMENT_RECEIVE_START,
+        INCOMING_ATTACHMENT_STATUS = DWYCO_SE_MSG_ATTACHMENT_RECEIVE_STATUS,
+        INCOMING_ATTACHMENT_OK = DWYCO_SE_MSG_ATTACHMENT_RECEIVE_OK,
+        INCOMING_ATTACHMENT_FAILED = DWYCO_SE_MSG_ATTACHMENT_RECEIVE_FAILED
     };
 
     enum Profile_info {
@@ -290,6 +295,7 @@ public:
     Q_INVOKABLE void set_fav_message(QString mid, int val);
     Q_INVOKABLE int has_tag_message(QString mid, QString tag);
     Q_INVOKABLE int is_queued_message(QString mid);
+    Q_INVOKABLE QVariantMap qd_msg_info(QString pers_id);
     Q_INVOKABLE void set_tag_message(QString mid, QString tag);
     Q_INVOKABLE void unset_tag_message(QString mid, QString tag);
 
@@ -451,6 +457,8 @@ signals:
     void new_msg(const QString& from_uid, const QString& txt, const QString& mid);
     void msg_send_status(int status, const QString& recipient, const QString& pers_id);
     void msg_progress(const QString& pers_id, const QString& recipient, const QString& msg, int percent_done);
+    void incoming_attachment_status(int status, const QString& sender, const QString& xfer_id,
+                                    const QString& display_name, int percent);
     void sys_invalidate_profile(const QString& uid);
     void sys_msg_idx_updated(const QString& uid);
     void sys_uid_resolved(const QString& uid);
@@ -533,8 +541,10 @@ signals:
     void emergency_exit_signal(int what, int must_exit, QString msg);
 
     void tox_connection_status_changed(int connected);
+    void tox_friend_name_changed(QString pseudo_uid);
     void tox_friend_status_changed(QString pseudo_uid, QString status);
     void tox_friend_user_status_changed(QString pseudo_uid, QString user_status);
+    void tox_friend_status_message_changed(QString pseudo_uid);
     void tox_user_status_changed(QString user_status);
     void tox_import_finished();
     void auto_away_state_changed(bool is_away);
@@ -558,7 +568,18 @@ private:
     bool eventFilter(QObject *obj, QEvent *event) override;
     static void DWYCOCALLCONV dwyco_activity_callback(int timeout);
     bool m_is_auto_away;
-    QString m_saved_tox_status;
+    // the status the user explicitly picked for the tox identity that is
+    // currently signed in ("none", "away" or "busy"). this is the only
+    // status that gets remembered across restarts. the auto-away status
+    // is transient and never stored here.
+    QString m_user_tox_status;
+    // settings key holding the remembered status for the identity that is
+    // currently signed in. empty if there is no identity signed in.
+    QString user_tox_status_key();
+    // push the remembered status into tox. this has to happen every time
+    // the tox plugin comes up, because the tox save file carries a status
+    // byte that may be stale (eg. "away" left behind by the auto-away).
+    void apply_user_tox_status();
     void set_user_status_impl(const QString& status);
     void schedule_tox_plink();
     void schedule_tox_saves_changed();
