@@ -5423,7 +5423,7 @@ dwyco_file_zap_size(const char *msg_id, long *size_out)
 // YOU MUST CALL dwyco_free_array on returned buffer
 DWYCOEXPORT
 int
-dwyco_copy_out_file_zap_buf2(const char *msg_id, const char **buf_out, int *buf_len_out, int max)
+dwyco_copy_out_file_zap_buf_at(const char *msg_id, long offset, const char **buf_out, int *buf_len_out, int max)
 {
     vc body;
     vc attachment;
@@ -5431,6 +5431,8 @@ dwyco_copy_out_file_zap_buf2(const char *msg_id, const char **buf_out, int *buf_
     // keep debugging from crashing
     *buf_out = "";
     *buf_len_out = 0;
+    if(offset < 0 || max < 0)
+        return 0;
     vc u;
 
     vc id(VC_BSTRING, msg_id, strlen(msg_id));
@@ -5482,29 +5484,46 @@ dwyco_copy_out_file_zap_buf2(const char *msg_id, const char **buf_out, int *buf_
     struct stat s;
     if(stat(src.c_str(), &s) == -1)
         return 0;
+    // i give up trying to find the right header for MAX_INT32 blahblah, sheesh
+    if(s.st_size >= (1 << 30))
+        return 0;
+    if(offset > s.st_size)
+        return 0;
     int fd = open(src.c_str(), O_RDONLY);
     if(fd == -1)
         return 0;
-    // i give up trying to find the right header for MAX_INT32 blahblah, sheesh
-    if(s.st_size >= (1 << 30))
+    if(offset > 0 && lseek(fd, offset, SEEK_SET) < 0)
     {
         close(fd);
         return 0;
     }
-    int sz = s.st_size;
-    if(sz > max)
-        sz = max;
+    long rem = (long)s.st_size - offset;
+    int sz = (rem > (long)max) ? max : (int)rem;
     char *buf = new char[sz];
-    if(read(fd, buf, sz) != sz)
+    int total = 0;
+    while(total < sz)
     {
-        delete [] buf;
-        close(fd);
-        return 0;
+        int n = read(fd, buf + total, sz - total);
+        if(n <= 0)
+        {
+            delete [] buf;
+            close(fd);
+            return 0;
+        }
+        total += n;
     }
     *buf_out = buf;
     *buf_len_out = sz;
     close(fd);
     return 1;
+}
+
+// YOU MUST CALL dwyco_free_array on returned buffer
+DWYCOEXPORT
+int
+dwyco_copy_out_file_zap_buf2(const char *msg_id, const char **buf_out, int *buf_len_out, int max)
+{
+    return dwyco_copy_out_file_zap_buf_at(msg_id, 0, buf_out, buf_len_out, max);
 }
 
 // use this to CANCEL a composition without sending it.

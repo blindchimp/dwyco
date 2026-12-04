@@ -1983,14 +1983,18 @@ DwycoCore::init()
                             QJsonObject qjo = qjd.object();
                             if(!qjo.isEmpty())
                             {
-                                QJsonValue h = qjo.value("hash");
+                                QJsonValue h1 = qjo.value("hash");
+                                QJsonValue h2 = qjo.value("hash2");
+                                bool has_h2 = (!h2.isUndefined() && !h2.toString().isEmpty());
+                                QJsonValue h = has_h2 ? h2 : h1;
                                 QJsonValue loc = qjo.value("loc");
                                 QJsonValue rev = qjo.value("review");
                                 QJsonValue lat = qjo.value("lat");
                                 QJsonValue lon = qjo.value("lon");
-                                if(!h.isUndefined())
+                                if(!h.isUndefined() && !h.toString().isEmpty())
                                 {
-                                    QByteArray hh = QByteArray::fromHex(h.toString().toLatin1());
+                                    QByteArray hhex = h.toString().toLatin1();
+                                    QByteArray hh = QByteArray::fromHex(hhex);
                                     QLoc loca;
                                     loca.hash = hh;
                                     loca.mid = mid;
@@ -2011,6 +2015,18 @@ DwycoCore::init()
                                     if(lc > v)
                                         Hash_to_max_lc.insert(hh, lc);
 
+                                    // migrate tags for json messages that arrived carrying hash2
+                                    // before this client upgraded from v1
+                                    if(has_h2 && !dwyco_mid_has_tag(mid.constData(), hhex.constData()))
+                                    {
+                                        dwyco_set_msg_tag(mid.constData(), hhex.constData());
+                                        if(!h1.isUndefined() && !h1.toString().isEmpty())
+                                        {
+                                            QByteArray h1hex = h1.toString().toLatin1();
+                                            if(h1hex != hhex)
+                                                dwyco_unset_msg_tag(mid.constData(), h1hex.constData());
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -3287,18 +3303,31 @@ DwycoCore::send_simple_cam_pic(QString recipient, QString msg, QString filename)
 
     QByteArray revhelp;
     {
-    QFile df(dest);
-    if(!df.open(QFile::ReadOnly))
-        return 0;
-    char buf[4096];
-    int len = df.read(buf, sizeof(buf));
-    QCryptographicHash ch(QCryptographicHash::Sha1);
-    QByteArrayView b(buf, len);
-    ch.addData(b);
+    QByteArray res;
+    {
+        QFile df(dest);
+        if(!df.open(QFile::ReadOnly))
+        {
+            QFile::remove(dest);
+            return 0;
+        }
+        char buf[4096];
+        int len = df.read(buf, sizeof(buf));
+        QCryptographicHash ch(QCryptographicHash::Sha1);
+        QByteArrayView b(buf, len);
+        ch.addData(b);
 
-    QByteArray res = ch.result();
-    res = res.toHex();
-    revhelp = QString("{\"hash\" : \"%1\", \"review\" : \"nope\"}").arg(QString(res)).toLatin1();
+        res = ch.result().toHex();
+    }
+    QByteArray res2;
+    if(!file_hash_v2(dest, res2))
+    {
+        QFile::remove(dest);
+        return 0;
+    }
+    res2 = res2.toHex();
+    revhelp = QString("{\"hash\" : \"%1\", \"hash2\" : \"%2\", \"review\" : \"nope\"}")
+                  .arg(QString(res), QString(res2)).toLatin1();
     }
     int compid = dwyco_make_file_zap_composition(dest.constData(), dest.length());
     if(compid == 0)

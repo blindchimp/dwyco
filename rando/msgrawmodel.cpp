@@ -57,7 +57,14 @@ extern QMultiMap<QByteArray,QLoc> Hash_to_loc;
 extern QMap<QByteArray,QByteArray> Hash_to_review;
 extern QMap<QByteArray,long> Hash_to_max_lc;
 
-static QMap<QByteArray,QByteArray> Mid_to_hash;
+struct MidHashInfo
+{
+    QByteArray h2;
+    QByteArray h1;
+    bool v2_only;
+};
+
+static QMap<QByteArray, MidHashInfo> Mid_to_hash;
 
 static
 QString
@@ -106,8 +113,14 @@ gen_time_unsaved(DWYCO_UNFETCHED_MSG_LIST l, int row)
 
 static
 int
-att_file_hash(const QByteArray& mid, QByteArray& hash_out)
+att_file_hashes(const QByteArray& mid, MidHashInfo& info_out)
 {
+    if(Mid_to_hash.contains(mid))
+    {
+        info_out = Mid_to_hash.value(mid);
+        return 1;
+    }
+
     DWYCO_SAVED_MSG_LIST qsm;
     QByteArray uid;
     if(!dwyco_get_saved_message(&qsm, uid.constData(), uid.length(), mid.constData()))
@@ -121,37 +134,72 @@ att_file_hash(const QByteArray& mid, QByteArray& hash_out)
         return 0;
     }
 
-    if(Mid_to_hash.contains(mid))
-    {
-        hash_out = Mid_to_hash.value(mid);
-        return 1;
-    }
-
     QByteArray user_filename = sm.get<QByteArray>(DWYCO_QM_BODY_FILE_ATTACHMENT);
     int is_file = user_filename.length() > 0;
     if(!is_file)
         return 0;
 
-    const char *buf = 0;
-    int len = 0;
-    if(!dwyco_copy_out_file_zap_buf2(mid.constData(), &buf, &len, 4096))
+    MidHashInfo info;
+    if(!mid_hash_v2(mid, info.h2))
         return 0;
-    QCryptographicHash ch(QCryptographicHash::Sha1);
-    QByteArrayView b(buf, len);
-    ch.addData(b);
 
-    QByteArray res = ch.result();
-    Mid_to_hash.insert(mid, res);
-    hash_out = res;
-    dwyco_free_array((char *)buf);
+    // messages sent by upgraded clients carry "hash2" in their own revhelp text;
+    // never fall back to v1 for them so framed images sharing a 4k prefix cannot cross-bleed.
+    QByteArray msg_txt = sm.get<QByteArray>(DWYCO_QM_BODY_NEW_TEXT2);
+    info.v2_only = msg_txt.contains("\"hash2\"");
+
+    if(!info.v2_only)
+    {
+        const char *buf = 0;
+        int len = 0;
+        if(dwyco_copy_out_file_zap_buf2(mid.constData(), &buf, &len, 4096))
+        {
+            QCryptographicHash ch(QCryptographicHash::Sha1);
+            QByteArrayView b(buf, len);
+            ch.addData(b);
+            info.h1 = ch.result();
+            dwyco_free_array((char *)buf);
+        }
+    }
+
+    Mid_to_hash.insert(mid, info);
+    info_out = info;
     return 1;
 }
 
-void
-msglist_raw::cleanup_unviewed_for_mid(const QByteArray& mid)
+static
+int
+att_file_hash(const QByteArray& mid, QByteArray& hash_out)
 {
-    QByteArray hash;
-    if(!att_file_hash(mid, hash))
+    MidHashInfo info;
+    if(!att_file_hashes(mid, info))
+        return 0;
+
+    if(info.v2_only)
+    {
+        hash_out = info.h2;
+        return 1;
+    }
+
+    if(Hash_to_loc.contains(info.h2) || Hash_to_review.contains(info.h2))
+    {
+        hash_out = info.h2;
+        return 1;
+    }
+    if(!info.h1.isEmpty() && (Hash_to_loc.contains(info.h1) || Hash_to_review.contains(info.h1)))
+    {
+        hash_out = info.h1;
+        return 1;
+    }
+    hash_out = info.h2;
+    return 1;
+}
+
+static
+void
+clear_unviewed_for_hash(const QByteArray& hash)
+{
+    if(hash.isEmpty())
         return;
     QByteArray hash_hex = hash.toHex();
     DWYCO_LIST tl;
@@ -163,6 +211,17 @@ msglist_raw::cleanup_unviewed_for_mid(const QByteArray& mid)
         QByteArray b = stl.get<QByteArray>(i, DWYCO_TAGGED_MIDS_MID);
         dwyco_unset_msg_tag(b.constData(), "unviewed");
     }
+}
+
+void
+msglist_raw::cleanup_unviewed_for_mid(const QByteArray& mid)
+{
+    MidHashInfo info;
+    if(!att_file_hashes(mid, info))
+        return;
+    clear_unviewed_for_hash(info.h2);
+    if(!info.v2_only)
+        clear_unviewed_for_hash(info.h1);
     Mid_to_hash.remove(mid);
 }
 
@@ -1360,16 +1419,19 @@ msglist_raw::data ( const QModelIndex & index, int role ) const
     {
         auto mid = m.get<QByteArray>(r, DWYCO_MSG_IDX_MID);
 
-        QByteArray h;
+        MidHashInfo info;
         // fix: returning "" here made "no verdict" look like a verdict to
         // QML code that checks (REVIEW_RESULTS != "Unknown"), which made the
         // failed-review icon flash on rows that have no verdict (like
         // unfetched text msgs). return "Unknown" so no-verdict rows behave
         // the same as rows with no hash at all.
-        if(!att_file_hash(mid, h))
+        if(!att_file_hashes(mid, info))
             return QByteArray("Unknown");
-        QByteArray l = Hash_to_review.value(h, "Unknown");
-        return l;
+        if(Hash_to_review.contains(info.h2))
+            return Hash_to_review.value(info.h2);
+        if(!info.v2_only && !info.h1.isEmpty() && Hash_to_review.contains(info.h1))
+            return Hash_to_review.value(info.h1);
+        return QByteArray("Unknown");
     }
     else if(role == IS_UNSEEN)
     {

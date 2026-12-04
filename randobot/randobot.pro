@@ -25,6 +25,7 @@ $${D}/ppm/libppm.a \
 $${D}/pgm/libpgm.a \
 $${D}/zlib/libzlib.a \
 $${D}/jenkins/libjenkins.a \
+$${D}/toxd/libtoxd.a \
 -ldl
 
 PRE_TARGETDEPS += \
@@ -36,6 +37,7 @@ $${D}/kazlib/libkazlib.a \
 $${D}/ppm/libppm.a \
 $${D}/pgm/libpgm.a \
 $${D}/zlib/libzlib.a \
+$${D}/toxd/libtoxd.a \
 $${D}/jenkins/libjenkins.a
 
 

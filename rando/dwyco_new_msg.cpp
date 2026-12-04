@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTextDocument>
+#include <QCryptographicHash>
 #include "dwyco_new_msg.h"
 #include "dlli.h"
 #include "dwycolist2.h"
@@ -64,6 +65,134 @@ json_txt_from_msg_text(const QByteArray& txt)
     return txt;
 }
 
+static const qint64 HASH2_SMALL_THRESHOLD = 8192;
+static const int HASH2_WINDOW_SIZE = 1024;
+
+static void
+hash2_add_size(QCryptographicHash& h, qint64 sz)
+{
+    quint64 usz = (quint64)sz;
+    char le[8];
+    for(int i = 0; i < 8; ++i)
+    {
+        le[i] = (char)((usz >> (8 * i)) & 0xff);
+    }
+    h.addData(QByteArrayView(le, 8));
+}
+
+static void
+hash2_sample_offsets(qint64 sz, qint64 offsets[5])
+{
+    offsets[0] = 0;
+    offsets[1] = sz / 4;
+    offsets[2] = sz / 2;
+    offsets[3] = (sz * 3) / 4;
+    offsets[4] = sz - HASH2_WINDOW_SIZE;
+}
+
+// v2 attachment hash (Option 1: 8-byte little-endian file size + strided
+// sample windows, SHA-256). Must match randobot byte-for-byte.
+bool
+file_hash_v2(const QByteArray& filename, QByteArray& hash_out)
+{
+    QFile f(filename);
+    if(!f.open(QFile::ReadOnly))
+        return false;
+    qint64 sz = f.size();
+    if(sz < 0)
+        return false;
+
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    hash2_add_size(h, sz);
+
+    auto read_exact = [&f](qint64 off, char *buf, int len) -> bool {
+        if(!f.seek(off))
+            return false;
+        int total = 0;
+        while(total < len)
+        {
+            qint64 n = f.read(buf + total, len - total);
+            if(n <= 0)
+                return false;
+            total += (int)n;
+        }
+        return true;
+    };
+
+    if(sz <= HASH2_SMALL_THRESHOLD)
+    {
+        if(sz > 0)
+        {
+            char buf[HASH2_SMALL_THRESHOLD];
+            if(!read_exact(0, buf, (int)sz))
+                return false;
+            h.addData(QByteArrayView(buf, (int)sz));
+        }
+    }
+    else
+    {
+        qint64 offsets[5];
+        hash2_sample_offsets(sz, offsets);
+        char buf[HASH2_WINDOW_SIZE];
+        for(int i = 0; i < 5; ++i)
+        {
+            if(!read_exact(offsets[i], buf, HASH2_WINDOW_SIZE))
+                return false;
+            h.addData(QByteArrayView(buf, HASH2_WINDOW_SIZE));
+        }
+    }
+    hash_out = h.result();
+    return true;
+}
+
+bool
+mid_hash_v2(const QByteArray& mid, QByteArray& hash_out)
+{
+    long fsz = 0;
+    if(!dwyco_file_zap_size(mid.constData(), &fsz) || fsz < 0)
+        return false;
+    qint64 sz = (qint64)fsz;
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    hash2_add_size(h, sz);
+
+    if(sz <= HASH2_SMALL_THRESHOLD)
+    {
+        if(sz > 0)
+        {
+            const char *buf = 0;
+            int len = 0;
+            if(!dwyco_copy_out_file_zap_buf_at(mid.constData(), 0, &buf, &len, (int)sz))
+                return false;
+            bool ok = (len == (int)sz);
+            if(ok)
+                h.addData(QByteArrayView(buf, len));
+            dwyco_free_array((char *)buf);
+            if(!ok)
+                return false;
+        }
+    }
+    else
+    {
+        qint64 offsets[5];
+        hash2_sample_offsets(sz, offsets);
+        for(int i = 0; i < 5; ++i)
+        {
+            const char *buf = 0;
+            int len = 0;
+            if(!dwyco_copy_out_file_zap_buf_at(mid.constData(), (long)offsets[i], &buf, &len, HASH2_WINDOW_SIZE))
+                return false;
+            bool ok = (len == HASH2_WINDOW_SIZE);
+            if(ok)
+                h.addData(QByteArrayView(buf, len));
+            dwyco_free_array((char *)buf);
+            if(!ok)
+                return false;
+        }
+    }
+    hash_out = h.result();
+    return true;
+}
+
 void
 load_to_hash(const QByteArray& uid, const QByteArray& mid)
 {
@@ -80,15 +209,19 @@ load_to_hash(const QByteArray& uid, const QByteArray& mid)
             if(!qjo.isEmpty())
             {
                 long lc = qsml.get_long(DWYCO_QM_BODY_LOGICAL_CLOCK);
-                QJsonValue h = qjo.value("hash");
+                QJsonValue h1 = qjo.value("hash");
+                QJsonValue h2 = qjo.value("hash2");
+                bool has_h2 = (!h2.isUndefined() && !h2.toString().isEmpty());
+                QJsonValue h = has_h2 ? h2 : h1;
                 QJsonValue loc = qjo.value("loc");
                 QJsonValue rev = qjo.value("review");
                 QJsonValue lat = qjo.value("lat");
                 QJsonValue lon = qjo.value("lon");
 
-                if(!h.isUndefined())
+                if(!h.isUndefined() && !h.toString().isEmpty())
                 {
-                    QByteArray hh = QByteArray::fromHex(h.toString().toLatin1());
+                    QByteArray hhex = h.toString().toLatin1();
+                    QByteArray hh = QByteArray::fromHex(hhex);
                     QLoc loca;
                     loca.hash = hh;
                     loca.mid = mid;
@@ -109,7 +242,13 @@ load_to_hash(const QByteArray& uid, const QByteArray& mid)
                     if(lc > v)
                         Hash_to_max_lc.insert(hh, lc);
 
-                    dwyco_set_msg_tag(mid.constData(), h.toString().toLatin1());
+                    dwyco_set_msg_tag(mid.constData(), hhex.constData());
+                    if(has_h2 && !h1.isUndefined() && !h1.toString().isEmpty())
+                    {
+                        QByteArray h1hex = h1.toString().toLatin1();
+                        if(h1hex != hhex)
+                            dwyco_unset_msg_tag(mid.constData(), h1hex.constData());
+                    }
                 }
 
 

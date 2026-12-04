@@ -46,28 +46,108 @@ struct rando_sql : public SimpleSql
 {
     rando_sql() : SimpleSql("rando.sql") {}
 
+    vc sql_simple6(const char *sql, const vc& a0, const vc& a1, const vc& a2, const vc& a3, const vc& a4, const vc& a5) {
+        VCArglist a;
+        a.append(sql);
+        a.append(a0);
+        a.append(a1);
+        a.append(a2);
+        a.append(a3);
+        a.append(a4);
+        a.append(a5);
+        return query(&a);
+    }
+
+    bool has_column(const char *table, const char *col) {
+        DwString q("pragma table_info(%1)");
+        q.arg(table);
+        vc res = sql_simple(q.c_str());
+        for(int i = 0; i < res.num_elems(); ++i)
+        {
+            if(res[i][1] == vc(col))
+                return true;
+        }
+        return false;
+    }
+
     void init_schema(const DwString& schema_name) {
         sql_simple("create table if not exists randos(from_uid text collate nocase, "
                    "mid text collate nocase,"
-                   "filename text, time integer, hash text collate nocase unique, loc_lat, loc_long)");
-        sql_simple("create index if not exists uid_idx on randos(from_uid)");
+                   "filename text, time integer, hash text collate nocase, hash2 text collate nocase unique, loc_lat, loc_long)");
         sql_simple("create table if not exists sent_to(to_uid text collate nocase, "
                    "mid text collate nocase,"
-                   "filename text, time integer, hash text collate nocase, loc_lat, loc_long)");
-        sql_simple("create index if not exists uid_idx2 on sent_to(to_uid)");
-        sql_simple("create index if not exists sent_to_hash_idx on sent_to(hash)");
+                   "filename text, time integer, hash text collate nocase, hash2 text collate nocase, loc_lat, loc_long)");
         sql_simple("create table if not exists seeder(uid text collate nocase unique on conflict ignore)");
         sql_simple("create table if not exists reviewers(uid text collate nocase unique on conflict ignore)");
         sql_simple("insert into reviewers (uid) values ('5a098f3df49015331d74')");
         sql_simple("create table if not exists grace(uid text collate nocase unique on conflict ignore, time integer, sent integer default 0)");
-        sql_simple("create table if not exists recv_loc(from_uid text collate nocase, mid text collate nocase, hash text collate nocase unique on conflict ignore, time integer, geo text)");
-        sql_simple("create table if not exists recv_loc2(from_uid text collate nocase, mid text collate nocase, hash text collate nocase unique on conflict ignore, time integer, lat text, lon text)");
-        sql_simple("create table if not exists sent_geo(to_uid text collate nocase, mid text collate nocase, hash text collate nocase, time integer, geo text)");
-        sql_simple("create table if not exists sent_geo2(to_uid text collate nocase, mid text collate nocase, hash text collate nocase, time integer, lat text, lon text)");
+        sql_simple("create table if not exists recv_loc(from_uid text collate nocase, mid text collate nocase, hash text collate nocase, hash2 text collate nocase unique on conflict ignore, time integer, geo text)");
+        sql_simple("create table if not exists recv_loc2(from_uid text collate nocase, mid text collate nocase, hash text collate nocase, hash2 text collate nocase unique on conflict ignore, time integer, lat text, lon text)");
+        sql_simple("create table if not exists sent_geo(to_uid text collate nocase, mid text collate nocase, hash text collate nocase, hash2 text collate nocase, time integer, geo text)");
+        sql_simple("create table if not exists sent_geo2(to_uid text collate nocase, mid text collate nocase, hash text collate nocase, hash2 text collate nocase, time integer, lat text, lon text)");
 
         sql_simple("create table if not exists logins(uid text collate nocase unique on conflict replace, wants_freebies integer, time integer)");
-        sql_simple("create table if not exists sent_freebie(to_uid text collate nocase, mid text collate nocase, filename text, time integer, hash text collate nocase)");
+        sql_simple("create table if not exists sent_freebie(to_uid text collate nocase, mid text collate nocase, filename text, time integer, hash text collate nocase, hash2 text collate nocase)");
+
+        // migrate existing v1 databases: add hash2 and move UNIQUE constraints off legacy hash onto hash2
+        try {
+            start_transaction();
+            if(!has_column("randos", "hash2"))
+            {
+                sql_simple("create table randos_new(from_uid text collate nocase, "
+                           "mid text collate nocase,"
+                           "filename text, time integer, hash text collate nocase, hash2 text collate nocase unique, loc_lat, loc_long)");
+                sql_simple("insert into randos_new(from_uid, mid, filename, time, hash, hash2, loc_lat, loc_long) "
+                           "select from_uid, mid, filename, time, hash, NULL, loc_lat, loc_long from randos");
+                sql_simple("drop table randos");
+                sql_simple("alter table randos_new rename to randos");
+            }
+            if(!has_column("sent_to", "hash2"))
+            {
+                sql_simple("alter table sent_to add column hash2 text collate nocase");
+            }
+            if(!has_column("sent_freebie", "hash2"))
+            {
+                sql_simple("alter table sent_freebie add column hash2 text collate nocase");
+            }
+            if(!has_column("recv_loc", "hash2"))
+            {
+                sql_simple("create table recv_loc_new(from_uid text collate nocase, mid text collate nocase, hash text collate nocase, hash2 text collate nocase unique on conflict ignore, time integer, geo text)");
+                sql_simple("insert into recv_loc_new(from_uid, mid, hash, hash2, time, geo) "
+                           "select from_uid, mid, hash, NULL, time, geo from recv_loc");
+                sql_simple("drop table recv_loc");
+                sql_simple("alter table recv_loc_new rename to recv_loc");
+            }
+            if(!has_column("recv_loc2", "hash2"))
+            {
+                sql_simple("create table recv_loc2_new(from_uid text collate nocase, mid text collate nocase, hash text collate nocase, hash2 text collate nocase unique on conflict ignore, time integer, lat text, lon text)");
+                sql_simple("insert into recv_loc2_new(from_uid, mid, hash, hash2, time, lat, lon) "
+                           "select from_uid, mid, hash, NULL, time, lat, lon from recv_loc2");
+                sql_simple("drop table recv_loc2");
+                sql_simple("alter table recv_loc2_new rename to recv_loc2");
+            }
+            if(!has_column("sent_geo", "hash2"))
+            {
+                sql_simple("alter table sent_geo add column hash2 text collate nocase");
+            }
+            if(!has_column("sent_geo2", "hash2"))
+            {
+                sql_simple("alter table sent_geo2 add column hash2 text collate nocase");
+            }
+            commit_transaction();
+        }
+        catch(...)
+        {
+            rollback_transaction();
+            throw;
+        }
+
+        sql_simple("create index if not exists uid_idx on randos(from_uid)");
+        sql_simple("create index if not exists uid_idx2 on sent_to(to_uid)");
+        sql_simple("create index if not exists sent_to_hash_idx on sent_to(hash)");
+        sql_simple("create index if not exists sent_to_hash2_idx on sent_to(hash2)");
         sql_simple("create index if not exists sf_idx_hash on sent_freebie(hash)");
+        sql_simple("create index if not exists sf_idx_hash2 on sent_freebie(hash2)");
         sql_simple("create index if not exists sf_idx_to_uid on sent_freebie(to_uid)");
 
         sql_simple("create table if not exists freebie_interval(lock integer not null default 0, secs integer not null, primary key(lock), check(lock = 0))");
@@ -320,11 +400,12 @@ do_rando(vc huid)
         D->start_transaction();
         // this selects a pic that has never been sent to anyone, namely, the freshest
         // stuff we have on hand.
-        res = D->sql_simple("select filename, hash, mid, from_uid from randos where from_uid != ?1 and "
-                            "not exists(select 1 from sent_to where randos.hash = hash union select 1 from sent_freebie where randos.hash = hash) order by time desc limit 1",
+        res = D->sql_simple("select filename, hash, hash2, mid, from_uid from randos where from_uid != ?1 and hash2 is not null and "
+                            "not exists(select 1 from sent_to where randos.hash2 = hash2 union select 1 from sent_freebie where randos.hash2 = hash2) order by time desc limit 1",
                             huid);
         vc fn;
         vc hash;
+        vc hash2;
         vc mid;
         vc hcreator_uid;
         if(res.num_elems() == 0)
@@ -334,15 +415,15 @@ do_rando(vc huid)
             // the least number of times.
 
             // previous way of doing this was clever, but hard to understand
-            D->sql_simple("create temp table foo as select sent_to.filename as fn, sent_to.hash as hash, randos.mid as mid, randos.from_uid as from_uid, randos.time as time "
-                          "from sent_to,randos where sent_to.hash = randos.hash and from_uid != ?1 ", huid);
-            D->sql_simple("insert into foo select sent_freebie.filename, sent_freebie.hash, randos.mid, randos.from_uid,randos.time "
-                          "from sent_freebie,randos where sent_freebie.hash = randos.hash and from_uid != ?1", huid);
-            D->sql_simple("delete from foo where hash in (select hash from sent_to where to_uid = ?1)", huid);
-            D->sql_simple("delete from foo where hash in (select hash from sent_freebie where to_uid = ?1)", huid);
+            D->sql_simple("create temp table foo as select sent_to.filename as fn, randos.hash as hash, sent_to.hash2 as hash2, randos.mid as mid, randos.from_uid as from_uid, randos.time as time "
+                          "from sent_to,randos where sent_to.hash2 = randos.hash2 and from_uid != ?1 ", huid);
+            D->sql_simple("insert into foo select sent_freebie.filename, randos.hash, sent_freebie.hash2, randos.mid, randos.from_uid,randos.time "
+                          "from sent_freebie,randos where sent_freebie.hash2 = randos.hash2 and from_uid != ?1", huid);
+            D->sql_simple("delete from foo where hash2 in (select hash2 from sent_to where to_uid = ?1 and hash2 is not null)", huid);
+            D->sql_simple("delete from foo where hash2 in (select hash2 from sent_freebie where to_uid = ?1 and hash2 is not null)", huid);
 
 
-            res = D->sql_simple("select * from foo group by hash order by count(*) asc, time desc limit 10");
+            res = D->sql_simple("select * from foo group by hash2 order by count(*) asc, time desc limit 10");
             D->sql_simple("drop table foo");
             // pick a random one from the first 10
             if(res.num_elems() > 0)
@@ -350,16 +431,18 @@ do_rando(vc huid)
                 int i = rand() % res.num_elems();
                 fn = res[i][0];
                 hash = res[i][1];
-                mid = res[i][2];
-                hcreator_uid = res[i][3];
+                hash2 = res[i][2];
+                mid = res[i][3];
+                hcreator_uid = res[i][4];
             }
         }
         else
         {
             fn = res[0][0];
             hash = res[0][1];
-            mid = res[0][2];
-            hcreator_uid = res[0][3];
+            hash2 = res[0][2];
+            mid = res[0][3];
+            hcreator_uid = res[0][4];
         }
         if(!fn.is_nil())
         {
@@ -420,6 +503,12 @@ do_rando(vc huid)
                     QByteArray tagstr("{\"hash\" : \"");
                     tagstr += (const char *)hash;
                     tagstr += "\"";
+                    if(!hash2.is_nil() && hash2.type() == VC_STRING && hash2.len() > 0)
+                    {
+                        tagstr += ", \"hash2\" : \"";
+                        tagstr += (const char *)hash2;
+                        tagstr += "\"";
+                    }
                     if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
                     {
                         tagstr += ", \"loc\" : \"";
@@ -454,7 +543,7 @@ do_rando(vc huid)
             // see if we can get some location estimate for the message we received
             {
                 str_to_send = "{";
-                vc res = D->sql_simple("select geo from recv_loc where hash = ?1 limit 1", hash);
+                vc res = D->sql_simple("select geo from recv_loc where hash2 = ?1 limit 1", hash2);
                 if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
                 {
                     // note: mid not included because the mid is being generated in the new message
@@ -463,13 +552,14 @@ do_rando(vc huid)
                     str_to_send += (const char *)res[0][0];
                     str_to_send += "\"";
 
-                    D->sql_simple("insert into sent_geo(to_uid, mid, hash, time, geo) values(?1, ?2, ?3, strftime('%s', 'now'), ?4)",
+                    D->sql_simple("insert into sent_geo(to_uid, mid, hash, hash2, time, geo) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5)",
                                   huid,
                                   mid,
                                   hash,
+                                  hash2,
                                   res[0][0]);
                 }
-                res = D->sql_simple("select lat, lon from recv_loc2 where hash = ?1 limit 1", hash);
+                res = D->sql_simple("select lat, lon from recv_loc2 where hash2 = ?1 limit 1", hash2);
                 if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
                 {
                     // note: mid not included because the mid is being generated in the new message
@@ -482,12 +572,13 @@ do_rando(vc huid)
                     str_to_send += (const char *)res[0][1];
                     str_to_send += "\"";
 
-                    D->sql_simple("insert into sent_geo2(to_uid, mid, hash, time, lat, lon) values(?1, ?2, ?3, strftime('%s', 'now'), ?4, ?5)",
-                                  huid,
-                                  mid,
-                                  hash,
-                                  res[0][0],
-                            res[0][1]);
+                    D->sql_simple6("insert into sent_geo2(to_uid, mid, hash, hash2, time, lat, lon) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5, ?6)",
+                                   huid,
+                                   mid,
+                                   hash,
+                                   hash2,
+                                   res[0][0],
+                                   res[0][1]);
                 }
                 str_to_send += "}";
 
@@ -498,8 +589,8 @@ do_rando(vc huid)
                 dwyco_delete_zap_composition(compid);
                 throw -1;
             }
-            D->sql_simple("insert into sent_to (to_uid, filename, mid, hash, time) select ?1, filename, mid, hash, strftime('%s', 'now') from randos where hash = ?2",
-                          huid, hash);
+            D->sql_simple("insert into sent_to (to_uid, filename, mid, hash, hash2, time) select ?1, filename, mid, hash, hash2, strftime('%s', 'now') from randos where hash2 = ?2",
+                          huid, hash2);
         }
         D->commit_transaction();
     }
@@ -548,13 +639,14 @@ do_freebie(vc huid)
         // if no new content is being put into the system. but since we are probably
         // going to 1 or 2 freebies a day, it should 6-12 months if that happens. we'll
         // figure it out later...
-        D->sql_simple("create temp table bar as select filename, hash, mid, from_uid from randos where from_uid != ?1 order by time desc limit 300", huid);
-        D->sql_simple("delete from bar where hash in (select hash from sent_to where to_uid = ?1)", huid);
-        D->sql_simple("delete from bar where hash in (select hash from sent_freebie where to_uid = ?1)", huid);
+        D->sql_simple("create temp table bar as select filename, hash, hash2, mid, from_uid from randos where from_uid != ?1 and hash2 is not null order by time desc limit 300", huid);
+        D->sql_simple("delete from bar where hash2 in (select hash2 from sent_to where to_uid = ?1 and hash2 is not null)", huid);
+        D->sql_simple("delete from bar where hash2 in (select hash2 from sent_freebie where to_uid = ?1 and hash2 is not null)", huid);
         res = D->sql_simple("select * from bar");
         D->sql_simple("drop table bar");
         vc fn;
         vc hash;
+        vc hash2;
         vc mid;
         vc hcreator_uid;
 
@@ -563,8 +655,9 @@ do_freebie(vc huid)
             int i = rand() % res.num_elems();
             fn = res[i][0];
             hash = res[i][1];
-            mid = res[i][2];
-            hcreator_uid = res[i][3];
+            hash2 = res[i][2];
+            mid = res[i][3];
+            hcreator_uid = res[i][4];
         }
         else
         {
@@ -638,6 +731,12 @@ do_freebie(vc huid)
                     QByteArray tagstr("{\"hash\" : \"");
                     tagstr += (const char *)hash;
                     tagstr += "\"";
+                    if(!hash2.is_nil() && hash2.type() == VC_STRING && hash2.len() > 0)
+                    {
+                        tagstr += ", \"hash2\" : \"";
+                        tagstr += (const char *)hash2;
+                        tagstr += "\"";
+                    }
                     if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
                     {
                         tagstr += ", \"loc\" : \"";
@@ -672,7 +771,7 @@ do_freebie(vc huid)
             // see if we can get some location estimate for the message we received
             {
                 str_to_send = "{";
-                vc res = D->sql_simple("select geo from recv_loc where hash = ?1 limit 1", hash);
+                vc res = D->sql_simple("select geo from recv_loc where hash2 = ?1 limit 1", hash2);
                 if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
                 {
                     // note: mid not included because the mid is being generated in the new message
@@ -681,13 +780,14 @@ do_freebie(vc huid)
                     str_to_send += (const char *)res[0][0];
                     str_to_send += "\"";
 
-                    D->sql_simple("insert into sent_geo(to_uid, mid, hash, time, geo) values(?1, ?2, ?3, strftime('%s', 'now'), ?4)",
+                    D->sql_simple("insert into sent_geo(to_uid, mid, hash, hash2, time, geo) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5)",
                                   huid,
                                   mid,
                                   hash,
+                                  hash2,
                                   res[0][0]);
                 }
-                res = D->sql_simple("select lat, lon from recv_loc2 where hash = ?1 limit 1", hash);
+                res = D->sql_simple("select lat, lon from recv_loc2 where hash2 = ?1 limit 1", hash2);
                 if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
                 {
                     // note: mid not included because the mid is being generated in the new message
@@ -700,12 +800,13 @@ do_freebie(vc huid)
                     str_to_send += (const char *)res[0][1];
                     str_to_send += "\"";
 
-                    D->sql_simple("insert into sent_geo2(to_uid, mid, hash, time, lat, lon) values(?1, ?2, ?3, strftime('%s', 'now'), ?4, ?5)",
-                                  huid,
-                                  mid,
-                                  hash,
-                                  res[0][0],
-                            res[0][1]);
+                    D->sql_simple6("insert into sent_geo2(to_uid, mid, hash, hash2, time, lat, lon) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5, ?6)",
+                                   huid,
+                                   mid,
+                                   hash,
+                                   hash2,
+                                   res[0][0],
+                                   res[0][1]);
                 }
                 str_to_send += "}";
 
@@ -716,8 +817,8 @@ do_freebie(vc huid)
                 dwyco_delete_zap_composition(compid);
                 throw -1;
             }
-            D->sql_simple("insert into sent_freebie (to_uid, filename, mid, hash, time) select ?1, filename, mid, hash, strftime('%s', 'now') from randos where hash = ?2",
-                          huid, hash);
+            D->sql_simple("insert into sent_freebie (to_uid, filename, mid, hash, hash2, time) select ?1, filename, mid, hash, hash2, strftime('%s', 'now') from randos where hash2 = ?2",
+                          huid, hash2);
         }
         D->commit_transaction();
     }
@@ -729,6 +830,31 @@ do_freebie(vc huid)
     return 1;
 }
 
+
+static const qint64 HASH2_SMALL_THRESHOLD = 8192;
+static const int HASH2_WINDOW_SIZE = 1024;
+
+static void
+hash2_add_size(QCryptographicHash& h, qint64 sz)
+{
+    quint64 usz = (quint64)sz;
+    char le[8];
+    for(int i = 0; i < 8; ++i)
+    {
+        le[i] = (char)((usz >> (8 * i)) & 0xff);
+    }
+    h.addData(le, 8);
+}
+
+static void
+hash2_sample_offsets(qint64 sz, qint64 offsets[5])
+{
+    offsets[0] = 0;
+    offsets[1] = sz / 4;
+    offsets[2] = sz / 2;
+    offsets[3] = (sz * 3) / 4;
+    offsets[4] = sz - HASH2_WINDOW_SIZE;
+}
 
 QByteArray
 fnhash(const char *fn)
@@ -755,27 +881,197 @@ fnhash(const char *fn)
     return h.result().toHex();
 }
 
+// v2 attachment hash (Option 1: 8-byte little-endian file size + strided
+// sample windows, SHA-256). Must match the client implementation byte-for-byte.
+QByteArray
+fnhash2(const char *fn)
+{
+    QByteArray afn(Botfiles);
+    afn += "/";
+    afn += fn;
+
+    int fd = open(afn.constData(), O_RDONLY);
+    if(fd == -1)
+        return "";
+    struct stat st;
+    if(fstat(fd, &st) == -1 || st.st_size < 0)
+    {
+        close(fd);
+        return "";
+    }
+    qint64 sz = (qint64)st.st_size;
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    hash2_add_size(h, sz);
+
+    auto read_exact = [fd](qint64 off, char *buf, int len) -> bool {
+        if(lseek(fd, (off_t)off, SEEK_SET) == (off_t)-1)
+            return false;
+        int total = 0;
+        while(total < len)
+        {
+            ssize_t n = read(fd, buf + total, len - total);
+            if(n <= 0)
+                return false;
+            total += (int)n;
+        }
+        return true;
+    };
+
+    if(sz <= HASH2_SMALL_THRESHOLD)
+    {
+        if(sz > 0)
+        {
+            char buf[HASH2_SMALL_THRESHOLD];
+            if(!read_exact(0, buf, (int)sz))
+            {
+                close(fd);
+                return "";
+            }
+            h.addData(buf, (int)sz);
+        }
+    }
+    else
+    {
+        qint64 offsets[5];
+        hash2_sample_offsets(sz, offsets);
+        char buf[HASH2_WINDOW_SIZE];
+        for(int i = 0; i < 5; ++i)
+        {
+            if(!read_exact(offsets[i], buf, HASH2_WINDOW_SIZE))
+            {
+                close(fd);
+                return "";
+            }
+            h.addData(buf, HASH2_WINDOW_SIZE);
+        }
+    }
+    close(fd);
+    return h.result().toHex();
+}
+
+QByteArray
+midhash1(const QByteArray& mid)
+{
+    const char *buf = 0;
+    int len_buf = 0;
+    if(!dwyco_copy_out_file_zap_buf2(mid.constData(), &buf, &len_buf, 4096))
+        return "";
+    QCryptographicHash h(QCryptographicHash::Sha1);
+    h.addData(buf, len_buf);
+    dwyco_free_array((char *)buf);
+    return h.result().toHex();
+}
+
+QByteArray
+midhash2(const QByteArray& mid)
+{
+    long fsz = 0;
+    if(!dwyco_file_zap_size(mid.constData(), &fsz) || fsz < 0)
+        return "";
+    qint64 sz = (qint64)fsz;
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    hash2_add_size(h, sz);
+
+    if(sz <= HASH2_SMALL_THRESHOLD)
+    {
+        if(sz > 0)
+        {
+            const char *buf = 0;
+            int len = 0;
+            if(!dwyco_copy_out_file_zap_buf_at(mid.constData(), 0, &buf, &len, (int)sz))
+                return "";
+            bool ok = (len == (int)sz);
+            if(ok)
+                h.addData(buf, len);
+            dwyco_free_array((char *)buf);
+            if(!ok)
+                return "";
+        }
+    }
+    else
+    {
+        qint64 offsets[5];
+        hash2_sample_offsets(sz, offsets);
+        for(int i = 0; i < 5; ++i)
+        {
+            const char *buf = 0;
+            int len = 0;
+            if(!dwyco_copy_out_file_zap_buf_at(mid.constData(), (long)offsets[i], &buf, &len, HASH2_WINDOW_SIZE))
+                return "";
+            bool ok = (len == HASH2_WINDOW_SIZE);
+            if(ok)
+                h.addData(buf, len);
+            dwyco_free_array((char *)buf);
+            if(!ok)
+                return "";
+        }
+    }
+    return h.result().toHex();
+}
+
+void
+backfill_hash2()
+{
+    try {
+        D->start_transaction();
+
+        vc res = D->sql_simple("select filename, hash from randos where hash2 is null");
+        for(int i = 0; i < res.num_elems(); ++i)
+        {
+            vc fn = res[i][0];
+            vc hash = res[i][1];
+
+            QByteArray h2 = fnhash2(fn);
+            if(h2.length() == 0)
+                continue;
+            vc exists = D->sql_simple("select 1 from randos where hash2 = ?1", h2.constData());
+            if(exists.num_elems() != 0)
+                continue;
+            D->sql_simple("update randos set hash2 = ?2 where filename = ?1", fn, h2.constData());
+            D->sql_simple("update sent_to set hash2 = ?2 where hash = ?1 and hash2 is null", hash, h2.constData());
+            D->sql_simple("update sent_freebie set hash2 = ?2 where hash = ?1 and hash2 is null", hash, h2.constData());
+            D->sql_simple("update recv_loc set hash2 = ?2 where hash = ?1 and hash2 is null", hash, h2.constData());
+            D->sql_simple("update recv_loc2 set hash2 = ?2 where hash = ?1 and hash2 is null", hash, h2.constData());
+            D->sql_simple("update sent_geo set hash2 = ?2 where hash = ?1 and hash2 is null", hash, h2.constData());
+            D->sql_simple("update sent_geo2 set hash2 = ?2 where hash = ?1 and hash2 is null", hash, h2.constData());
+        }
+
+        D->commit_transaction();
+    }
+    catch(...)
+    {
+        D->rollback_transaction();
+    }
+}
+
 void
 update_hashes()
 {
     try {
         D->start_transaction();
 
-        vc res = D->sql_simple("select filename, hash from randos");
+        vc res = D->sql_simple("select filename, hash, hash2 from randos");
         for(int i = 0; i < res.num_elems(); ++i)
         {
             vc fn = res[i][0];
             vc hash = res[i][1];
+            vc hash2 = res[i][2];
 
             QByteArray h = fnhash(fn);
             if(h.length() == 0)
                 continue;
             if(h != (const char *)hash)
             {
-                D->sql_simple("update randos set hash = ?2 where hash = ?1", hash, h.constData());
-                D->sql_simple("update sent_to set hash = ?2 where hash = ?1", hash, h.constData());
-                D->sql_simple("update recv_loc set hash = ?2 where hash = ?1", hash, h.constData());
-                D->sql_simple("update sent_geo set hash = ?2 where hash = ?1", hash, h.constData());
+                D->sql_simple("update randos set hash = ?2 where filename = ?1", fn, h.constData());
+                if(!hash2.is_nil())
+                {
+                    D->sql_simple("update sent_to set hash = ?2 where hash2 = ?1", hash2, h.constData());
+                    D->sql_simple("update sent_freebie set hash = ?2 where hash2 = ?1", hash2, h.constData());
+                    D->sql_simple("update recv_loc set hash = ?2 where hash2 = ?1", hash2, h.constData());
+                    D->sql_simple("update recv_loc2 set hash = ?2 where hash2 = ?1", hash2, h.constData());
+                    D->sql_simple("update sent_geo set hash = ?2 where hash2 = ?1", hash2, h.constData());
+                    D->sql_simple("update sent_geo2 set hash = ?2 where hash2 = ?1", hash2, h.constData());
+                }
             }
         }
 
@@ -876,6 +1172,7 @@ main(int argc, char *argv[])
     if(!D->init())
         exit(1);
     D->set_cache_size(10000);
+    backfill_hash2();
     if(Reviewer_only)
     {
         update_hashes();
@@ -1008,24 +1305,26 @@ main(int argc, char *argv[])
             actual_b += b;
             dwyco_copy_out_file_zap2(mid.constData(), actual_b.constData());
 
-            // mobile devices have a hard time hashing a lot of multi-MB
-            // image data, so just hash the first 4k or so (which is ok since
-            // we are limiting people to stuff captured from camera)
-            QByteArray hash;
+            // v1 hash (first 4k SHA1) is kept for backwards compatibility with
+            // old clients; v2 hash (size + strided sample windows SHA256) is
+            // used for dedup and all internal joins.
+            QByteArray hash = midhash1(mid);
+            if(hash.isEmpty())
+                hash = fnhash(b.constData());
+            QByteArray hash2 = midhash2(mid);
+            if(hash2.isEmpty())
+                hash2 = fnhash2(b.constData());
+            if(hash2.isEmpty())
             {
-                const char *buf;
-                int len_buf = 0;
-
-                dwyco_copy_out_file_zap_buf2(mid.constData(), &buf, &len_buf, 4096);
-                QCryptographicHash h(QCryptographicHash::Sha1);
-                h.addData(buf, len_buf);
-                hash = h.result().toHex();
-                dwyco_free_array((char *)buf);
+                unlink(actual_b.constData());
+                HANDLE_MSG(mid);
+                continue;
             }
 
-            vc res = D->sql_simple("select 1 from randos where hash = ?1", vc(hash.constData()));
+            vc res = D->sql_simple("select 1 from randos where hash2 = ?1", vc(hash2.constData()));
             if(res.num_elems() != 0)
             {
+                unlink(actual_b.constData());
                 send_reply_to(uid, "Sorry, already seen that one, please send some new content for me to use.");
                 HANDLE_MSG(mid);
                 continue;
@@ -1038,10 +1337,11 @@ main(int argc, char *argv[])
                 effective_uid = chuid;
             }
             D->start_transaction();
-            D->sql_simple("insert into randos (from_uid, filename, time, hash, mid) values(?1, ?2, strftime('%s', 'now'), ?3, ?4)",
+            D->sql_simple("insert into randos (from_uid, filename, time, hash, hash2, mid) values(?1, ?2, strftime('%s', 'now'), ?3, ?4, ?5)",
                           effective_uid.constData(),
                           b.constData(),
                           hash.constData(),
+                          hash2.constData(),
                           mid.constData());
             if(Iplog)
             {
@@ -1051,21 +1351,23 @@ main(int argc, char *argv[])
                     res = Iplog->sql_simple("select geo, max(time) from iplog where id = ?1", effective_uid.constData());
                     if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
                     {
-                        D->sql_simple("insert into recv_loc(from_uid, mid, hash, time, geo) values(?1, ?2, ?3, strftime('%s', 'now'), ?4)",
+                        D->sql_simple("insert into recv_loc(from_uid, mid, hash, hash2, time, geo) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5)",
                                       effective_uid.constData(),
                                       mid.constData(),
                                       hash.constData(),
+                                      hash2.constData(),
                                       res[0][0]);
                     }
                     res = Iplog->sql_simple("select lat, lon, max(time) from iplog2 where id = ?1", effective_uid.constData());
                     if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
                     {
-                        D->sql_simple("insert into recv_loc2(from_uid, mid, hash, time, lat, lon) values(?1, ?2, ?3, strftime('%s', 'now'), ?4, ?5)",
-                                      effective_uid.constData(),
-                                      mid.constData(),
-                                      hash.constData(),
-                                      res[0][0],
-                                res[0][1]);
+                        D->sql_simple6("insert into recv_loc2(from_uid, mid, hash, hash2, time, lat, lon) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5, ?6)",
+                                       effective_uid.constData(),
+                                       mid.constData(),
+                                       hash.constData(),
+                                       hash2.constData(),
+                                       res[0][0],
+                                       res[0][1]);
                     }
                 } catch (...) {
                     res = vcnil;
@@ -1081,8 +1383,8 @@ main(int argc, char *argv[])
                 send_reply_to(uid, "Seeded msg");
                 // when you seed, we just pretend the message was sent right back to you,
                 // so it doesn't look like you need more randos sent to you.
-                D->sql_simple("insert into sent_to (to_uid, filename, mid, hash) select ?1, filename, mid, hash from randos where hash = ?2",
-                              huid.constData(), hash.constData());
+                D->sql_simple("insert into sent_to (to_uid, filename, mid, hash, hash2) select ?1, filename, mid, hash, hash2 from randos where hash2 = ?2",
+                              huid.constData(), hash2.constData());
             }
             else
                 send_reply_to(uid, "Thanks, got your message, I'll send you a random message soon!");
