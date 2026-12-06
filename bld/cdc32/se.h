@@ -135,6 +135,12 @@ void se_emit_msg_pull_ok(const vc &mid, const vc &uid);
 void se_emit_msg_tag_change(const vc &mid, const vc &uid);
 void se_emit_join(const vc &gname, int res);
 void se_emit_group_status_change();
+// refresh the in-memory ignore/pal caches from the database. callers that
+// know which caches a change can affect should use this instead of reloading
+// both unconditionally.
+void se_refresh_uid_caches(int ignore, int pals);
+// queue only the uid-list-changed notification, without touching the caches.
+void se_emit_uid_list_changed_event();
 void se_emit_uid_list_changed();
 void se_emit_chat(dwyco_sys_event cmd, const vc &server_id);
 void se_emit_server_attr(const vc &name, const vc &val);

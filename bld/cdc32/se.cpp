@@ -328,14 +328,28 @@ se_emit_group_status_change()
 }
 
 void
-se_emit_uid_list_changed()
+se_refresh_uid_caches(int ignore, int pals)
 {
-    Cur_ignore = get_local_ignore();
-    Pals = get_local_pals();
+    if(ignore)
+        Cur_ignore = get_local_ignore();
+    if(pals)
+        Pals = get_local_pals();
+}
+
+void
+se_emit_uid_list_changed_event()
+{
     vc v(VC_VECTOR);
     v[0] = SE_IGNORE_LIST_CHANGE;
     Se_q.append(v);
     GRTLOGVC(v);
+}
+
+void
+se_emit_uid_list_changed()
+{
+    se_refresh_uid_caches(1, 1);
+    se_emit_uid_list_changed_event();
 }
 
 void

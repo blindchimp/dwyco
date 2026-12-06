@@ -437,6 +437,48 @@ MMChannel::process_tupdate(vc cmd)
 }
 
 void
+MMChannel::queue_tupdate(vc cmd)
+{
+    if(cmd.type() != VC_VECTOR || cmd.num_elems() < 2)
+        return;
+    if(pending_tupdates.type() != VC_VECTOR)
+        pending_tupdates = vc(VC_VECTOR);
+    pending_tupdates.append(cmd[1]);
+    // arm a short timer so a batch is applied even if the drain never reports
+    // "no more data" (eg, a continuous stream of tupdates).
+    if(!tupdate_flush_timer.is_running())
+        tupdate_flush_timer.start(DwTimer::ONESHOT, TUPDATE_FLUSH_TIMEOUT_MS);
+}
+
+void
+MMChannel::flush_pending_tupdates()
+{
+    // whatever triggered this flush supersedes the timer.
+    if(tupdate_flush_timer.is_running())
+        tupdate_flush_timer.stop();
+    if(pending_tupdates.type() != VC_VECTOR || pending_tupdates.num_elems() == 0)
+        return;
+    vc batch = pending_tupdates;
+    pending_tupdates = vc(VC_VECTOR);
+    import_remote_tupdates(remote_uid(), batch);
+}
+
+void
+MMChannel::service_pending_tupdates()
+{
+    if(pending_tupdates.type() != VC_VECTOR || pending_tupdates.num_elems() == 0)
+        return;
+    // in case the timer was somehow lost, make sure it is running.
+    if(!tupdate_flush_timer.is_running())
+    {
+        tupdate_flush_timer.start(DwTimer::ONESHOT, TUPDATE_FLUSH_TIMEOUT_MS);
+        return;
+    }
+    if(tupdate_flush_timer.is_expired())
+        flush_pending_tupdates();
+}
+
+void
 MMChannel::process_syncpoint(vc cmd)
 {
     import_new_syncpoint(remote_uid(), cmd[1]);
@@ -702,16 +744,35 @@ MMChannel::process_incoming_sync()
         vc rvc;
         ret = tube->recv_data(rvc, msync_chan);
         if(ret == SSERR)
+        {
+            // drop any partially batched tupdates; the channel is going away
+            // and the sync will be retried.
+            pending_tupdates = vc(VC_VECTOR);
+            if(tupdate_flush_timer.is_running())
+                tupdate_flush_timer.stop();
             throw -1;
+        }
         if(ret == SSTRYAGAIN)
+        {
+            // no more data available this drain, so apply whatever tupdates
+            // accumulated in one batch.
+            flush_pending_tupdates();
             return 0;
+        }
         if(rvc.type() != VC_VECTOR)
             throw -1;
         sync_pinger.start(DwTimer::ONESHOT, 2 * VIDEO_IDLE_TIMEOUT);
 
         // drop pings
         if(rvc[0] == vc("!"))
+        {
+            // the sync service loop only calls us while the tube has data, so
+            // this is our chance to apply a batch if the ping was the last
+            // thing buffered.
+            if(msync_chan >= 0 && !tube->has_data(msync_chan))
+                flush_pending_tupdates();
             return 1;
+        }
         if(mmr_sync_state == RECV_INIT)
         {
             destroy_signal.connect_memfun(this, &MMChannel::cleanup_pulls, ssns::UNIQUE);
@@ -742,26 +803,42 @@ MMChannel::process_incoming_sync()
             GRTLOGVC(rvc);
             vc cmd = rvc[0];
             if(cmd == vc("pull"))
+            {
+                flush_pending_tupdates();
                 process_pull(rvc);
+            }
             else if(cmd == vc("pull-resp"))
+            {
+                flush_pending_tupdates();
                 process_pull_resp(rvc);
+            }
             else if(cmd == vc("iupdate"))
             {
+                // flush first so tag updates that preceded this index update
+                // are applied in order.
+                flush_pending_tupdates();
                 process_iupdate(rvc);
             }
             else if(cmd == vc("tupdate"))
             {
-                process_tupdate(rvc);
+                queue_tupdate(rvc);
             }
             else if(cmd == vc("sync"))
             {
+                flush_pending_tupdates();
                 process_syncpoint(rvc);
             }
         }
+        // end of the data currently buffered in the tube: apply the batch now.
+        if(msync_chan >= 0 && !tube->has_data(msync_chan))
+            flush_pending_tupdates();
         return 1;
     }
     catch(...)
     {
+        pending_tupdates = vc(VC_VECTOR);
+        if(tupdate_flush_timer.is_running())
+            tupdate_flush_timer.stop();
         drop_subchannel(msync_chan);
         msync_chan = -1;
         mms_sync_state = MMSS_ERR;

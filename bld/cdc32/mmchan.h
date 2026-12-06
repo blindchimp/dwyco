@@ -1064,6 +1064,17 @@ private:
     void process_tupdate(vc cmd);
     void process_syncpoint(vc cmd);
 
+    // tupdates are buffered so a burst that arrives in one drain can be
+    // applied in a single transaction with one cache refresh/ui notification.
+    // a short timer bounds how long an update can sit buffered if the drain
+    // never reports "no more data" (eg, a continuous stream).
+    enum { TUPDATE_FLUSH_TIMEOUT_MS = 200 };
+    vc pending_tupdates;
+    DwTimer tupdate_flush_timer;
+    void queue_tupdate(vc cmd);
+    void flush_pending_tupdates();
+    void service_pending_tupdates();
+
     bool eager_pull_timer_active;
     DwTimer eager_pull_timer;
     void assert_eager_pulls();

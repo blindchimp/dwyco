@@ -92,6 +92,10 @@ vc sql_run_sql(vc s, vc a1 = vcnil, vc a2 = vcnil, vc a3 = vcnil);
 vc package_downstream_sends(const vc &remote_uid, bool tox_ok);
 vc import_remote_iupdate(vc remote_uid, vc vals);
 void import_remote_tupdate(cvcr remote_uid, cvcr vals);
+// apply a batch of tupdates in a single transaction and coalesce the
+// resulting cache refreshes and ui notifications. tupdates is a vector whose
+// elements are the individual tupdate value vectors (ie, the cmd[1] payloads).
+void import_remote_tupdates(const vc &remote_uid, const vc &tupdates);
 vc sql_get_non_local_messages_at_uid(vc uid, int max_count);
 vc sql_get_non_local_messages_at_uid_recent(vc uid, int max_count);
 vc sql_uid_updated_since(vc time);

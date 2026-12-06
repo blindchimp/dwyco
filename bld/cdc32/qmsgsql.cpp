@@ -48,6 +48,9 @@
 #include "synccalls.h"
 #include "toxbridge.h"
 
+#include <utility>
+#include <vector>
+
 namespace dwyco {
 using namespace dwyco::qmsgsql;
 
@@ -1417,171 +1420,241 @@ import_new_syncpoint(vc remote_uid, vc delta_id)
     }
 }
 
+// side effects that must be applied after a batch of tupdates commits.
+// the caches are always refreshed from the database (it is the source of
+// truth), but only when the corresponding tag actually changed.
+struct tupdate_effects {
+    int ignore_dirty;
+    int pals_dirty;
+    int uid_event;
+    // per-mid tag change notifications, coalesced so a batch doesn't emit
+    // (and the ui doesn't process) more than one per message.
+    std::vector<std::pair<vc, vc> > msg_tag_changes;
+    tupdate_effects() : ignore_dirty(0), pals_dirty(0), uid_event(0) {}
+    void note_msg_tag(const vc& mid, const vc& uid)
+    {
+        for(size_t i = 0; i < msg_tag_changes.size(); ++i)
+        {
+            if(msg_tag_changes[i].first == mid)
+                return;
+        }
+        msg_tag_changes.push_back(std::make_pair(mid, uid));
+    }
+};
+
+// apply one tupdate to the database. the caller owns the transaction and the
+// current_clients bookkeeping, so this can be used both for single updates and
+// for a batch. returns without doing anything if the update is malformed or is
+// rejected for lacking a required payload.
+static
 void
-import_remote_tupdate(const vc& remote_uid, const vc& vals)
+apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
 {
     if(vals.type() != VC_VECTOR || vals.num_elems() < 1)
         return;
+
+    const vc& op = vals[vals.num_elems() - 1];
+    static vc op_a("a");
+    static vc op_d("d");
+    // note: this ignore processing is a hack. we only need it
+    // because we keep an in-memory data structure as a cache.
+    // it isn't clear we really need the cache, as it probably
+    // isn't queried that much...
+    static vc ign("_ignore");
+    static vc pal("_pal");
+    if(op == op_a)
+    {
+        const vc& mid = vals[0];
+        const vc& tag = vals[1];
+        const vc& tm = vals[2];
+        const vc& guid = vals[3];
+        // note: payload is an optional element that rides just before the op.
+        // old clients don't send it, so its presence is detected by the number
+        // of elements. a nil payload means the item has no payload.
+        vc payload;
+        if(vals.num_elems() >= 6)
+            payload = vals[4];
+
+        if(payload.is_nil() && tag_requires_payload(tag))
+        {
+            // the reject can probably be removed once the local upgrade and
+            // schema version gate is installed.
+            return;
+        }
+
+        // note: we only keep the payload if the tag row was actually inserted
+        // (first writer wins for a given guid), but attach a missing payload
+        // to an existing live row.
+        const vc ins = sql_simple("insert or ignore into mt.gmt (mid, tag, time, uid, guid) select ?1, ?2, ?3, ?4, ?5 where not exists (select 1 from mt.gtomb where ?5 = guid) returning 1", mid, tag, tm, huid, guid);
+        if(!payload.is_nil())
+        {
+            // note: wrap in a ("blob", value) vector so embedded 0's survive.
+            vc b(VC_VECTOR);
+            b[0] = "blob";
+            b[1] = payload;
+            if(ins.num_elems() > 0)
+            {
+                sql_simple("insert or replace into mt.gmt_payload (guid, mid, payload) values(?1, ?2, ?3)", guid, mid, b);
+            }
+            else
+            {
+                const vc hasrow = sql_simple("select 1 from mt.gmt where guid = ?1 and not exists (select 1 from mt.gtomb where guid = ?1) limit 1", guid);
+                if(hasrow.num_elems() > 0)
+                    sql_simple("insert or ignore into mt.gmt_payload (guid, mid, payload) values(?1, ?2, ?3)", guid, mid, b);
+            }
+        }
+        if(tag == ign)
+            fx.ignore_dirty = 1;
+        if(tag == pal)
+            fx.pals_dirty = 1;
+        vc res = sql_simple("select 1 from static_crdt_tags where tag = ?1 limit 1", tag);
+        if(res.num_elems() == 1)
+        {
+            vc uid = sql_get_uid_from_mid(mid);
+            if(!uid.is_nil())
+                fx.note_msg_tag(mid, from_hex(uid));
+            else
+                fx.uid_event = 1;
+        }
+        else
+        {
+            // hack, we know if it isn't an mid tag it is a uid tag, this should
+            // be fixed eventually
+            fx.uid_event = 1;
+        }
+        static vc tox_friend("_tox_friend");
+        // note: the mid is hex(pseudo_uid) and the friend's display name
+        // rides along in the tag payload. tags sent by old clients carry
+        // no payload and are ignored.
+        if(tag == tox_friend && !payload.is_nil())
+        {
+            vc uid = from_hex(mid);
+            vc name = payload;
+            if(!uid.is_nil() && name != vc(""))
+            {
+                vc info(VC_VECTOR);
+                info[QIR_FROM] = uid;
+                info[QIR_HANDLE] = name;
+                info[QIR_EMAIL] = "";
+                info[QIR_USER_SPECED_ID] = "";
+                info[QIR_FIRST] = "";
+                info[QIR_LAST] = "";
+                info[QIR_DESCRIPTION] = "";
+                info[QIR_LOCATION] = "";
+                Session_infos.add_kv(uid, info);
+                vc hex_uid = to_hex(uid);
+                if(!sql_mid_has_tag(hex_uid, "_tox"))
+                    sql_add_tag(hex_uid, "_tox");
+            }
+        }
+    }
+    else if (op == op_d)
+    {
+        const vc& guid = vals[0];
+        const vc& mid = vals[1];
+        const vc& tag = vals[2];
+        sql_simple("insert or ignore into mt.gtomb(guid, time) values(?1, strftime('%s', 'now'))", guid);
+        // note: a tombstoned tag has no payload by definition, so drop it
+        // here rather than leaving it as dead weight in the local
+        // tags.sql. this is what actually reclaims the space for a
+        // depublished shared tox save (whose payload is the identity's
+        // secret keys). we delete the payload directly instead of doing
+        // "delete from gmt where guid = ?1" because pgmt_clean would then
+        // do this for us, but it would also fire dgmt, whose first
+        // statement re-queues an op='d' for every *other* connected peer
+        // (only the sender is out of current_clients here, see the delete
+        // above). the gmt row itself is left to be reaped by the startup
+        // cleanup in init_qmsg_sql, which does run the triggers.
+        sql_simple("delete from mt.gmt_payload where guid = ?1", guid);
+        if(tag == ign)
+            fx.ignore_dirty = 1;
+        if(tag == pal)
+            fx.pals_dirty = 1;
+        const vc res = sql_simple("select 1 from static_crdt_tags where tag = ?1 limit 1", tag);
+        if(res.num_elems() == 1)
+        {
+            const vc uid = sql_get_uid_from_mid(mid);
+            if(!uid.is_nil())
+                fx.note_msg_tag(mid, from_hex(uid));
+            else
+                fx.uid_event = 1;
+        }
+        else
+        {
+            // hack, we know if it isn't an mid tag it is a uid tag, this should
+            // be fixed eventually
+            fx.uid_event = 1;
+        }
+        static vc tox_friend("_tox_friend");
+        if(tag == tox_friend)
+        {
+            // note: the mid is hex(pseudo_uid)
+            vc uid = from_hex(mid);
+            if(!uid.is_nil())
+                Session_infos.del(uid);
+        }
+    }
+    else
+        oopanic("bad tupdate");
+}
+
+void
+import_remote_tupdates(const vc& remote_uid, const vc& tupdates)
+{
+    if(tupdates.type() != VC_VECTOR || tupdates.num_elems() == 0)
+        return;
     const vc huid = to_hex(remote_uid);
+    tupdate_effects fx;
 
     try
     {
         sql_start_transaction();
         // this keeps us from bouncing it back to the client we just
-        // received this from
+        // received this from. do it once for the whole batch.
         sql_simple("delete from current_clients where uid = ?1", huid);
-
-        const vc& op = vals[vals.num_elems() - 1];
-        static vc op_a("a");
-        static vc op_d("d");
-        // note: this ignore processing is a hack. we only need it
-        // because we keep an in-memory data structure as a cache.
-        // it isn't clear we really need the cache, as it probably
-        // isn't queried that much...
-        static vc ign("_ignore");
-        bool reload_ignore = false;
-        if(op == op_a)
+        for(int i = 0; i < tupdates.num_elems(); ++i)
         {
-            const vc& mid = vals[0];
-            const vc& tag = vals[1];
-            const vc& tm = vals[2];
-            const vc& guid = vals[3];
-            // note: payload is an optional element that rides just before the op.
-            // old clients don't send it, so its presence is detected by the number
-            // of elements. a nil payload means the item has no payload.
-            vc payload;
-            if(vals.num_elems() >= 6)
-                payload = vals[4];
-
-            if(payload.is_nil() && tag_requires_payload(tag))
+            const vc& vals = tupdates[i];
+            if(vals.type() != VC_VECTOR || vals.num_elems() < 1)
+                continue;
+            // isolate each update so a failure doesn't discard the batch.
+            const tupdate_effects before = fx;
+            try
             {
-                // the reject can probably be removed once the local upgrade and
-                // schema version gate is installed.
-                sql_simple("insert into current_clients values(?1)", huid);
+                sql_start_transaction();
+                apply_remote_tupdate(huid, vals, fx);
                 sql_commit_transaction();
-                return;
             }
-
-            // note: we only keep the payload if the tag row was actually inserted
-            // (first writer wins for a given guid), but attach a missing payload
-            // to an existing live row.
-            const vc ins = sql_simple("insert or ignore into mt.gmt (mid, tag, time, uid, guid) select ?1, ?2, ?3, ?4, ?5 where not exists (select 1 from mt.gtomb where ?5 = guid) returning 1", mid, tag, tm, huid, guid);
-            if(!payload.is_nil())
+            catch(...)
             {
-                // note: wrap in a ("blob", value) vector so embedded 0's survive.
-                vc b(VC_VECTOR);
-                b[0] = "blob";
-                b[1] = payload;
-                if(ins.num_elems() > 0)
-                {
-                    sql_simple("insert or replace into mt.gmt_payload (guid, mid, payload) values(?1, ?2, ?3)", guid, mid, b);
-                }
-                else
-                {
-                    const vc hasrow = sql_simple("select 1 from mt.gmt where guid = ?1 and not exists (select 1 from mt.gtomb where guid = ?1) limit 1", guid);
-                    if(hasrow.num_elems() > 0)
-                        sql_simple("insert or ignore into mt.gmt_payload (guid, mid, payload) values(?1, ?2, ?3)", guid, mid, b);
-                }
-            }
-            vc res = sql_simple("select 1 from static_crdt_tags where tag = ?1 limit 1", tag);
-            if(res.num_elems() == 1)
-            {
-                vc uid = sql_get_uid_from_mid(mid);
-                if(!uid.is_nil())
-                    se_emit_msg_tag_change(mid, from_hex(uid));
-                else
-                    se_emit_uid_list_changed();
-            }
-            else
-            {
-                // hack, we know if it isn't an mid tag it is a uid tag, this should
-                // be fixed eventually
-                se_emit_uid_list_changed();
-            }
-            if(tag == ign)
-                reload_ignore = true;
-            static vc tox_friend("_tox_friend");
-            // note: the mid is hex(pseudo_uid) and the friend's display name
-            // rides along in the tag payload. tags sent by old clients carry
-            // no payload and are ignored.
-            if(tag == tox_friend && !payload.is_nil())
-            {
-                vc uid = from_hex(mid);
-                vc name = payload;
-                if(!uid.is_nil() && name != vc(""))
-                {
-                    vc info(VC_VECTOR);
-                    info[QIR_FROM] = uid;
-                    info[QIR_HANDLE] = name;
-                    info[QIR_EMAIL] = "";
-                    info[QIR_USER_SPECED_ID] = "";
-                    info[QIR_FIRST] = "";
-                    info[QIR_LAST] = "";
-                    info[QIR_DESCRIPTION] = "";
-                    info[QIR_LOCATION] = "";
-                    Session_infos.add_kv(uid, info);
-                    vc hex_uid = to_hex(uid);
-                    if(!sql_mid_has_tag(hex_uid, "_tox"))
-                        sql_add_tag(hex_uid, "_tox");
-                }
+                sql_rollback_transaction();
+                fx = before;
             }
         }
-        else if (op == op_d)
-        {
-            const vc& guid = vals[0];
-            const vc& mid = vals[1];
-            const vc& tag = vals[2];
-            sql_simple("insert or ignore into mt.gtomb(guid, time) values(?1, strftime('%s', 'now'))", guid);
-            // note: a tombstoned tag has no payload by definition, so drop it
-            // here rather than leaving it as dead weight in the local
-            // tags.sql. this is what actually reclaims the space for a
-            // depublished shared tox save (whose payload is the identity's
-            // secret keys). we delete the payload directly instead of doing
-            // "delete from gmt where guid = ?1" because pgmt_clean would then
-            // do this for us, but it would also fire dgmt, whose first
-            // statement re-queues an op='d' for every *other* connected peer
-            // (only the sender is out of current_clients here, see the delete
-            // above). the gmt row itself is left to be reaped by the startup
-            // cleanup in init_qmsg_sql, which does run the triggers.
-            sql_simple("delete from mt.gmt_payload where guid = ?1", guid);
-            const vc res = sql_simple("select 1 from static_crdt_tags where tag = ?1 limit 1", tag);
-            if(res.num_elems() == 1)
-            {
-                const vc uid = sql_get_uid_from_mid(mid);
-                if(!uid.is_nil())
-                    se_emit_msg_tag_change(mid, from_hex(uid));
-                else
-                    se_emit_uid_list_changed();
-            }
-            else
-            {
-                // hack, we know if it isn't an mid tag it is a uid tag, this should
-                // be fixed eventually
-                se_emit_uid_list_changed();
-            }
-            if(tag == ign)
-                reload_ignore = true;
-            static vc tox_friend("_tox_friend");
-            if(tag == tox_friend)
-            {
-                // note: the mid is hex(pseudo_uid)
-                vc uid = from_hex(mid);
-                if(!uid.is_nil())
-                    Session_infos.del(uid);
-            }
-        }
-        else
-            oopanic("bad tupdate");
         sql_simple("insert into current_clients values(?1)", huid);
         sql_commit_transaction();
-        //
-        if(reload_ignore)
-            Cur_ignore = get_local_ignore();
     }
     catch(...)
     {
         sql_rollback_transaction();
+        // nothing was committed, so the caches and ui are already consistent.
+        return;
     }
+    // the caches are only refreshed once the transaction has committed.
+    if(fx.ignore_dirty || fx.pals_dirty)
+        se_refresh_uid_caches(fx.ignore_dirty, fx.pals_dirty);
+    for(size_t i = 0; i < fx.msg_tag_changes.size(); ++i)
+        se_emit_msg_tag_change(fx.msg_tag_changes[i].first, fx.msg_tag_changes[i].second);
+    if(fx.uid_event)
+        se_emit_uid_list_changed_event();
+}
+
+void
+import_remote_tupdate(const vc& remote_uid, const vc& vals)
+{
+    vc tupdates(VC_VECTOR);
+    tupdates.append(vals);
+    import_remote_tupdates(remote_uid, tupdates);
 }
 
 

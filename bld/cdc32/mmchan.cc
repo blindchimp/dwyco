@@ -449,7 +449,8 @@ MMChannel::MMChannel() :
     //stun_socks(2, DWVEC_FIXED, !DWVEC_AUTO_EXPAND),
     granted(10, DWVEC_FIXED, !DWVEC_AUTO_EXPAND),
     ctrl_q(VC_VECTOR),
-    sync_pinger("sync-pinger")
+    sync_pinger("sync-pinger"),
+    tupdate_flush_timer("tupdate-flush")
 
 {
     tube = 0;
@@ -4910,6 +4911,9 @@ resume:
         {
             mc->process_incoming_sync();
         }
+        // bound how long buffered tag updates can sit unapplied if the sync
+        // data stream never pauses.
+        mc->service_pending_tupdates();
         // note: don't check for paused here because
         // we want any data that might be q'd up to
         // come through before stopping (ie, pause
