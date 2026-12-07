@@ -1466,11 +1466,11 @@ ApplicationWindow {
                     themsglist.reload_model()
                 }
             }
-            reset()
+            resetBlockDialog()
         }
-        onRejected: reset()
+        onRejected: resetBlockDialog()
 
-        function reset() {
+        function resetBlockDialog() {
             alsoDeleteMsgs.checked = false
             pendingUids = []
             who = ""
