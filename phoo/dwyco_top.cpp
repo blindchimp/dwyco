@@ -666,7 +666,10 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
         break;
 
     case DWYCO_SE_MSG_TAG_CHANGE:
-        emit TheDwycoCore->msg_tag_change_global(namestr, huid);
+        // tag deltas (including message tags) are drained from the core's
+        // precise change list, so this event no longer triggers a per-mid
+        // full refresh.
+        TheDwycoCore->drain_uid_changes();
         break;
 
     case DWYCO_SE_GRP_JOIN_OK:
@@ -695,8 +698,10 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
 
     case DWYCO_SE_IGNORE_LIST_CHANGE:
     {
-        reload_ignore_list();
-        TheConvListModel->redecorate();
+        // apply the core's precise change deltas instead of reloading and
+        // redecorating every conversation. bulk paths return a full-refresh
+        // request through the same API.
+        TheDwycoCore->drain_uid_changes();
         // uid tag changes (including the shared tox saves and claims) arrive
         // as this event, so nudge the tox identity list to refresh.
         TheDwycoCore->schedule_tox_saves_changed();
@@ -2870,6 +2875,67 @@ DwycoCore::schedule_tox_saves_changed()
     // every other uid tag, so this can fire a lot. coalesce.
     if(!m_tox_saves_timer->isActive())
         m_tox_saves_timer->start();
+}
+
+void
+DwycoCore::drain_uid_changes()
+{
+    DWYCO_LIST l = 0;
+    int full = 0;
+    if(!dwyco_take_uid_changes(&l, &full))
+        return;
+    if(full)
+    {
+        if(l)
+            dwyco_list_release(l);
+        // the core gave up describing the changes (bulk import, overflow);
+        // this is the only path that still does a full reload.
+        reload_conv_list();
+        reload_ignore_list();
+        return;
+    }
+
+    simple_scoped ql(l);
+    QSet<QByteArray> uids;
+    QSet<QByteArray> mids;
+    bool ignore_changed = false;
+    int rows = ql.rows();
+    for(int i = 0; i < rows; ++i)
+    {
+        const int is_uid = (int)ql.get_long(i, DWYCO_UCC_IS_UID);
+        QByteArray uid = ql.get<QByteArray>(i, DWYCO_UCC_UID);
+        QByteArray mid = ql.get<QByteArray>(i, DWYCO_UCC_MID);
+        QByteArray tag = ql.get<QByteArray>(i, DWYCO_UCC_TAG);
+        if(!uid.isEmpty())
+            uids.insert(uid);
+        if(!is_uid && !mid.isEmpty())
+            mids.insert(mid);
+        if(tag == "_ignore")
+            ignore_changed = true;
+    }
+
+    // update only the conversations that actually changed.
+    if(TheConvListModel)
+    {
+        // tox friend status is cached; a _tox_friend change can alter it.
+        ConvListModel::refresh_tox_friend_cache();
+        for(QSet<QByteArray>::const_iterator i = uids.constBegin(); i != uids.constEnd(); ++i)
+            TheConvListModel->add_uid_to_model(*i);
+    }
+    // the ignore list is small; a single reload handles add/remove and group
+    // folding, but only when an _ignore tag actually changed.
+    if(ignore_changed)
+        reload_ignore_list();
+    if(mlm && !mids.isEmpty())
+    {
+        // in a tag-filtered view the membership may have changed; reload once
+        // per drained batch rather than once per mid. otherwise do a single
+        // pass over the visible rows instead of a full scan per mid.
+        if(mlm->has_tag_filter())
+            mlm->reload_model(1);
+        else
+            mlm->invalidate_mids(mids);
+    }
 }
 
 void

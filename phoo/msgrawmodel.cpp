@@ -174,6 +174,21 @@ msglist_raw::invalidate_mid(const QByteArray& mid, const QString& huid)
 }
 
 void
+msglist_raw::invalidate_mids(const QSet<QByteArray>& mids)
+{
+    int n = rowCount();
+    for(int i = 0; i < n; ++i)
+    {
+        QModelIndex mi = index(i, 0);
+        QByteArray mid = data(mi, MID).toByteArray();
+        if(!mids.contains(mid))
+            continue;
+        emit dataChanged(mi, mi, QVector<int>());
+        emit invalidate_item(mid);
+    }
+}
+
+void
 msglist_raw::invalidate_mid_or_reload(const QByteArray& mid, const QString& huid)
 {
     if(m_tag.length() > 0)

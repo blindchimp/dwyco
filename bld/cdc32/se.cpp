@@ -348,6 +348,9 @@ se_emit_uid_list_changed_event()
 void
 se_emit_uid_list_changed()
 {
+    // this coarse notification carries no detail, so a front end using the
+    // precise change list must fall back to a full reload.
+    note_uid_full_refresh();
     se_refresh_uid_caches(1, 1);
     se_emit_uid_list_changed_event();
 }

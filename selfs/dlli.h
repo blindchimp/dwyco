@@ -506,6 +506,19 @@ void DWYCOEXPORT dwyco_chat_send_data(const char *txt, int txt_len, int pic_type
 
 #define DWYCO_SE_MSG_DOWNLOAD_PROGRESS 35
 
+// incoming direct attachment transfer (not a server download)
+// args: uid = sender, name = sanitized display name (empty for
+// non-file/video/audio attachments), value = internal transfer id,
+// extra_arg = percent (-1 for failure).
+#define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_START 65
+#define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_STATUS 66
+#define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_OK 67
+#define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_FAILED 68
+
+// a tox friend changed their status message.
+// args: uid = friend pseudo uid, name = new status message.
+#define DWYCO_SE_TOX_FRIEND_STATUS_MESSAGE 69
+
 
 // you get this message to indicate a message has content that is now locally accessible
 #define DWYCO_SE_MSG_PULL_OK 36
@@ -776,6 +789,16 @@ int DWYCOEXPORT dwyco_delete_unfetched_message(const char *msg_id);
 int DWYCOEXPORT dwyco_delete_saved_message(const char *user_id, int len_uid, const char *msg_id);
 int DWYCOEXPORT dwyco_save_message(const char *msg_id);
 int DWYCOEXPORT dwyco_get_updated_uids(DWYCO_USER_LIST *list_out, long time);
+// precise uid/tag changes accumulated by the core since the last drain.
+// rows are [uid, mid, tag, op, is_uid] where is_uid is 1 when mid is hex(uid).
+// returns 0 if nothing is pending. if *full_refresh is set, the caller should
+// do a full reload; list_out may be empty in that case.
+int DWYCOEXPORT dwyco_take_uid_changes(DWYCO_LIST *list_out, int *full_refresh);
+#define DWYCO_UCC_UID "000"
+#define DWYCO_UCC_MID "001"
+#define DWYCO_UCC_TAG "002"
+#define DWYCO_UCC_OP "003"
+#define DWYCO_UCC_IS_UID "004"
 
 // returns 1 if the message content was successfully loads, and 0 otherwise.
 // NOTE: uid is ignored
@@ -2384,6 +2407,7 @@ typedef DWYCO_LIST DWYCO_TOX_FRIENDS_MODEL;
 #define DWYCO_TF_NAME         "002"
 #define DWYCO_TF_STATUS       "003"
 #define DWYCO_TF_USER_STATUS  "004"
+#define DWYCO_TF_STATUS_MESSAGE "005"
 int DWYCOEXPORT dwyco_tox_get_friends_model(DWYCO_TOX_FRIENDS_MODEL *list_out);
 int DWYCOEXPORT dwyco_tox_set_user_status(const char *status);
 int DWYCOEXPORT dwyco_tox_get_user_status(char **out, int *len_out);

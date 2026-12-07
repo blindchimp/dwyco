@@ -6556,6 +6556,26 @@ dwyco_get_updated_uids(DWYCO_USER_LIST *list_out, long time)
 
 DWYCOEXPORT
 int
+dwyco_take_uid_changes(DWYCO_LIST *list_out, int *full_refresh)
+{
+    vc changes = vcnil;
+    int full = 0;
+    if(!take_uid_changes(changes, full))
+        return 0;
+    if(full_refresh)
+        *full_refresh = full;
+    vc& ret = *new vc;
+    if(changes.is_nil() || changes.type() != VC_VECTOR)
+        ret = vc(VC_VECTOR);
+    else
+        ret = changes;
+    *list_out = (DWYCO_LIST)&ret;
+    return 1;
+}
+
+
+DWYCOEXPORT
+int
 dwyco_get_message_index(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid)
 {
     if(len_uid <= 0)

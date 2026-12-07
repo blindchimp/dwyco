@@ -96,6 +96,10 @@ void import_remote_tupdate(cvcr remote_uid, cvcr vals);
 // resulting cache refreshes and ui notifications. tupdates is a vector whose
 // elements are the individual tupdate value vectors (ie, the cmd[1] payloads).
 void import_remote_tupdates(const vc &remote_uid, const vc &tupdates);
+// precise uid/tag changes accumulated since the last drain. rows are
+// [uid, mid, tag, op, is_uid]. returns 0 if nothing is pending.
+void note_uid_full_refresh();
+int take_uid_changes(vc& out, int& full_refresh);
 vc sql_get_non_local_messages_at_uid(vc uid, int max_count);
 vc sql_get_non_local_messages_at_uid_recent(vc uid, int max_count);
 vc sql_uid_updated_since(vc time);

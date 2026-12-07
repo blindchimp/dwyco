@@ -50,9 +50,100 @@
 
 #include <utility>
 #include <vector>
+#include <set>
+#include <map>
+#include <string>
 
 namespace dwyco {
 using namespace dwyco::qmsgsql;
+
+// precise, drained uid/tag change deltas for the front end. the event
+// notifications that historically accompanied these changes remain in place
+// for other consumers, but a front end that wants to avoid full-list
+// refreshes can drain the deltas instead.
+namespace {
+
+struct pending_uid_change {
+    vc uid;     // group representative uid (binary)
+    vc mid;     // message id, or hex(uid) for uid-valued tags
+    vc tag;
+    int op;     // 1 = add, 0 = delete
+    int is_uid; // 1 if mid is hex(uid)
+};
+
+std::vector<pending_uid_change> Pending_uid_changes;
+bool Pending_uid_full_refresh = false;
+const size_t MAX_PENDING_UID_CHANGES = 4096;
+
+void
+clear_pending_uid_changes()
+{
+    Pending_uid_changes.clear();
+    Pending_uid_full_refresh = false;
+}
+
+void
+note_pending_uid_change(const vc& uid, const vc& mid, const vc& tag, int op, int is_uid)
+{
+    if(Pending_uid_full_refresh)
+        return;
+    if(Pending_uid_changes.size() >= MAX_PENDING_UID_CHANGES)
+    {
+        // too much to describe precisely; ask the front end to do a full
+        // reload instead of delivering a partial delta.
+        Pending_uid_changes.clear();
+        Pending_uid_full_refresh = true;
+        return;
+    }
+    pending_uid_change c;
+    c.uid = uid;
+    c.mid = mid;
+    c.tag = tag;
+    c.op = op;
+    c.is_uid = is_uid;
+    Pending_uid_changes.push_back(c);
+}
+
+} // anonymous namespace
+
+void
+note_uid_full_refresh()
+{
+    Pending_uid_changes.clear();
+    Pending_uid_full_refresh = true;
+}
+
+int
+take_uid_changes(vc& out, int& full_refresh)
+{
+    full_refresh = 0;
+    if(Pending_uid_full_refresh)
+    {
+        full_refresh = 1;
+        clear_pending_uid_changes();
+        out = vc(VC_VECTOR);
+        return 1;
+    }
+    if(Pending_uid_changes.empty())
+    {
+        out = vcnil;
+        return 0;
+    }
+    out = vc(VC_VECTOR);
+    for(size_t i = 0; i < Pending_uid_changes.size(); ++i)
+    {
+        const pending_uid_change& c = Pending_uid_changes[i];
+        vc row(VC_VECTOR);
+        row[0] = c.uid;
+        row[1] = c.mid;
+        row[2] = c.tag;
+        row[3] = vc(c.op);
+        row[4] = vc(c.is_uid);
+        out.append(row);
+    }
+    Pending_uid_changes.clear();
+    return 1;
+}
 
 // the tox identity tags. builds that do not advertize the "tox tags" config key
 // are not sent any of these tags (or their payloads) during sync. everything
@@ -1265,6 +1356,8 @@ import_remote_mi(const vc& remote_uid)
         if(update_tags)
         {
             // NOTE: this will access the main db connection to refresh the pal list
+            // this is a bulk import, so the coarse notification requests a full
+            // reload through the precise change-list API as well.
             se_emit_uid_list_changed();
         }
         // likewise, this maps_uids, so probably need to either give it a connection
@@ -1420,6 +1513,43 @@ import_new_syncpoint(vc remote_uid, vc delta_id)
     }
 }
 
+struct uid_tag_change {
+    vc uid;     // group representative (binary)
+    vc mid;     // message id, or hex(uid) for uid-valued tags
+    vc tag;
+    int op;     // 1 = add, 0 = delete
+    int is_uid; // 1 if mid is hex(uid)
+    std::string key;
+};
+
+// per-batch context shared by all the updates in one import: which tags are
+// uid-valued, and a cache of raw->representative uid mappings so repeated
+// tags on the same uid don't hammer group_map.
+struct tupdate_ctx {
+    std::set<std::string> uid_tags;
+    std::map<std::string, vc> rep_cache;
+
+    bool is_uid_tag(const vc& tag) const
+    {
+        if(tag.type() != VC_STRING && tag.type() != VC_BSTRING)
+            return false;
+        return uid_tags.find(std::string((const char*)tag, tag.len())) != uid_tags.end();
+    }
+
+    vc representative(const vc& raw)
+    {
+        if(raw.is_nil())
+            return vcnil;
+        std::string k((const char*)raw, raw.len());
+        std::map<std::string, vc>::iterator i = rep_cache.find(k);
+        if(i != rep_cache.end())
+            return i->second;
+        vc r = map_to_representative_uid(raw);
+        rep_cache[k] = r;
+        return r;
+    }
+};
+
 // side effects that must be applied after a batch of tupdates commits.
 // the caches are always refreshed from the database (it is the source of
 // truth), but only when the corresponding tag actually changed.
@@ -1430,15 +1560,74 @@ struct tupdate_effects {
     // per-mid tag change notifications, coalesced so a batch doesn't emit
     // (and the ui doesn't process) more than one per message.
     std::vector<std::pair<vc, vc> > msg_tag_changes;
+    std::set<std::string> msg_tag_keys;
+    // precise deltas for front ends that want to update incrementally.
+    std::vector<uid_tag_change> changes;
+    std::set<std::string> change_keys;
+
     tupdate_effects() : ignore_dirty(0), pals_dirty(0), uid_event(0) {}
+
+    static std::string mid_key(const vc& mid)
+    {
+        return std::string((const char*)mid, mid.len());
+    }
+
     void note_msg_tag(const vc& mid, const vc& uid)
     {
-        for(size_t i = 0; i < msg_tag_changes.size(); ++i)
-        {
-            if(msg_tag_changes[i].first == mid)
-                return;
-        }
+        if(!msg_tag_keys.insert(mid_key(mid)).second)
+            return;
         msg_tag_changes.push_back(std::make_pair(mid, uid));
+    }
+
+    static std::string change_key(const vc& uid, const vc& mid, const vc& tag, int op, int is_uid)
+    {
+        std::string k;
+        if(!uid.is_nil())
+            k.append((const char*)uid, uid.len());
+        k.push_back('\x1f');
+        k.append((const char*)mid, mid.len());
+        k.push_back('\x1f');
+        k.append((const char*)tag, tag.len());
+        k.push_back('\x1f');
+        k.push_back((char)('0' + op));
+        k.push_back((char)('0' + is_uid));
+        return k;
+    }
+
+    void note_change(const vc& uid, const vc& mid, const vc& tag, int op, int is_uid)
+    {
+        std::string k = change_key(uid, mid, tag, op, is_uid);
+        if(!change_keys.insert(k).second)
+            return;
+        uid_tag_change c;
+        c.uid = uid;
+        c.mid = mid;
+        c.tag = tag;
+        c.op = op;
+        c.is_uid = is_uid;
+        c.key = k;
+        changes.push_back(c);
+    }
+
+    void rollback_to(size_t msg_n, size_t chg_n, int ign, int pals, int ev)
+    {
+        if(msg_tag_changes.size() > msg_n)
+        {
+            msg_tag_changes.resize(msg_n);
+            msg_tag_keys.clear();
+            for(size_t i = 0; i < msg_tag_changes.size(); ++i)
+                msg_tag_keys.insert(mid_key(msg_tag_changes[i].first));
+        }
+        if(changes.size() > chg_n)
+        {
+            changes.resize(chg_n);
+            change_keys.clear();
+            for(size_t i = 0; i < changes.size(); ++i)
+                change_keys.insert(changes[i].key);
+        }
+        ignore_dirty = ign;
+        pals_dirty = pals;
+        uid_event = ev;
     }
 };
 
@@ -1448,7 +1637,7 @@ struct tupdate_effects {
 // rejected for lacking a required payload.
 static
 void
-apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
+apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_ctx& ctx, tupdate_effects& fx)
 {
     if(vals.type() != VC_VECTOR || vals.num_elems() < 1)
         return;
@@ -1482,6 +1671,26 @@ apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
             return;
         }
 
+        // figure out which conversation this change belongs to. for uid-valued
+        // tags, mid is already hex(uid); for message tags, resolve through gi.
+        const bool is_uid_tag = ctx.is_uid_tag(tag);
+        vc msg_owner;
+        vc msg_owner_uid;
+        vc cuid;
+        if(is_uid_tag)
+        {
+            cuid = ctx.representative(from_hex(mid));
+        }
+        else
+        {
+            msg_owner = sql_get_uid_from_mid(mid);
+            if(!msg_owner.is_nil())
+            {
+                msg_owner_uid = from_hex(msg_owner);
+                cuid = ctx.representative(msg_owner_uid);
+            }
+        }
+
         // note: we only keep the payload if the tag row was actually inserted
         // (first writer wins for a given guid), but attach a missing payload
         // to an existing live row.
@@ -1510,9 +1719,11 @@ apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
         vc res = sql_simple("select 1 from static_crdt_tags where tag = ?1 limit 1", tag);
         if(res.num_elems() == 1)
         {
-            vc uid = sql_get_uid_from_mid(mid);
-            if(!uid.is_nil())
-                fx.note_msg_tag(mid, from_hex(uid));
+            if(!msg_owner_uid.is_nil())
+            {
+                se_emit_msg_tag_change(mid, msg_owner_uid);
+                fx.note_msg_tag(mid, msg_owner_uid);
+            }
             else
                 fx.uid_event = 1;
         }
@@ -1522,7 +1733,9 @@ apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
             // be fixed eventually
             fx.uid_event = 1;
         }
+        fx.note_change(cuid, mid, tag, 1, is_uid_tag ? 1 : 0);
         static vc tox_friend("_tox_friend");
+        static vc tox_tag("_tox");
         // note: the mid is hex(pseudo_uid) and the friend's display name
         // rides along in the tag payload. tags sent by old clients carry
         // no payload and are ignored.
@@ -1544,7 +1757,11 @@ apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
                 Session_infos.add_kv(uid, info);
                 vc hex_uid = to_hex(uid);
                 if(!sql_mid_has_tag(hex_uid, "_tox"))
+                {
                     sql_add_tag(hex_uid, "_tox");
+                    fx.note_change(cuid.is_nil() ? ctx.representative(uid) : cuid,
+                                   hex_uid, tox_tag, 1, 1);
+                }
             }
         }
     }
@@ -1553,6 +1770,23 @@ apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
         const vc& guid = vals[0];
         const vc& mid = vals[1];
         const vc& tag = vals[2];
+        const bool is_uid_tag = ctx.is_uid_tag(tag);
+        vc msg_owner;
+        vc msg_owner_uid;
+        vc cuid;
+        if(is_uid_tag)
+        {
+            cuid = ctx.representative(from_hex(mid));
+        }
+        else
+        {
+            msg_owner = sql_get_uid_from_mid(mid);
+            if(!msg_owner.is_nil())
+            {
+                msg_owner_uid = from_hex(msg_owner);
+                cuid = ctx.representative(msg_owner_uid);
+            }
+        }
         sql_simple("insert or ignore into mt.gtomb(guid, time) values(?1, strftime('%s', 'now'))", guid);
         // note: a tombstoned tag has no payload by definition, so drop it
         // here rather than leaving it as dead weight in the local
@@ -1573,9 +1807,11 @@ apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
         const vc res = sql_simple("select 1 from static_crdt_tags where tag = ?1 limit 1", tag);
         if(res.num_elems() == 1)
         {
-            const vc uid = sql_get_uid_from_mid(mid);
-            if(!uid.is_nil())
-                fx.note_msg_tag(mid, from_hex(uid));
+            if(!msg_owner_uid.is_nil())
+            {
+                se_emit_msg_tag_change(mid, msg_owner_uid);
+                fx.note_msg_tag(mid, msg_owner_uid);
+            }
             else
                 fx.uid_event = 1;
         }
@@ -1585,6 +1821,7 @@ apply_remote_tupdate(const vc& huid, const vc& vals, tupdate_effects& fx)
             // be fixed eventually
             fx.uid_event = 1;
         }
+        fx.note_change(cuid, mid, tag, 0, is_uid_tag ? 1 : 0);
         static vc tox_friend("_tox_friend");
         if(tag == tox_friend)
         {
@@ -1604,7 +1841,20 @@ import_remote_tupdates(const vc& remote_uid, const vc& tupdates)
     if(tupdates.type() != VC_VECTOR || tupdates.num_elems() == 0)
         return;
     const vc huid = to_hex(remote_uid);
+    tupdate_ctx ctx;
     tupdate_effects fx;
+
+    // snapshot the uid-valued tag set once for the batch rather than querying
+    // it per update.
+    try
+    {
+        vc ut = sql_simple("select tag from temp.static_uid_tags");
+        for(int i = 0; i < ut.num_elems(); ++i)
+            ctx.uid_tags.insert(std::string((const char*)ut[i][0], ut[i][0].len()));
+    }
+    catch(...)
+    {
+    }
 
     try
     {
@@ -1618,17 +1868,21 @@ import_remote_tupdates(const vc& remote_uid, const vc& tupdates)
             if(vals.type() != VC_VECTOR || vals.num_elems() < 1)
                 continue;
             // isolate each update so a failure doesn't discard the batch.
-            const tupdate_effects before = fx;
+            const size_t msg_n = fx.msg_tag_changes.size();
+            const size_t chg_n = fx.changes.size();
+            const int ign = fx.ignore_dirty;
+            const int pals = fx.pals_dirty;
+            const int ev = fx.uid_event;
             try
             {
                 sql_start_transaction();
-                apply_remote_tupdate(huid, vals, fx);
+                apply_remote_tupdate(huid, vals, ctx, fx);
                 sql_commit_transaction();
             }
             catch(...)
             {
                 sql_rollback_transaction();
-                fx = before;
+                fx.rollback_to(msg_n, chg_n, ign, pals, ev);
             }
         }
         sql_simple("insert into current_clients values(?1)", huid);
@@ -1643,6 +1897,12 @@ import_remote_tupdates(const vc& remote_uid, const vc& tupdates)
     // the caches are only refreshed once the transaction has committed.
     if(fx.ignore_dirty || fx.pals_dirty)
         se_refresh_uid_caches(fx.ignore_dirty, fx.pals_dirty);
+    // queue the precise deltas before waking the front end.
+    for(size_t i = 0; i < fx.changes.size(); ++i)
+    {
+        const uid_tag_change& c = fx.changes[i];
+        note_pending_uid_change(c.uid, c.mid, c.tag, c.op, c.is_uid);
+    }
     for(size_t i = 0; i < fx.msg_tag_changes.size(); ++i)
         se_emit_msg_tag_change(fx.msg_tag_changes[i].first, fx.msg_tag_changes[i].second);
     if(fx.uid_event)
@@ -1860,6 +2120,7 @@ init_qmsg_sql()
 {
     if(sDb)
         return;
+    clear_pending_uid_changes();
     int force_reindex = 0;
 
     if(access(newfn(MSG_IDX_DB).c_str(), F_OK) == -1)
@@ -2008,6 +2269,7 @@ exit_qmsg_sql()
 {
     if(!sDb)
         return;
+    clear_pending_uid_changes();
     sDb->optimize();
     sDb->exit();
     delete sDb;

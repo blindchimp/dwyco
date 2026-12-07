@@ -10,6 +10,7 @@
 #define MSGRAWMODEL_H
 #include <QAbstractListModel>
 #include <QMap>
+#include <QSet>
 #include "QQmlVarPropertyHelpers.h"
 #include "dlli.h"
 
@@ -70,6 +71,7 @@ public:
     Q_INVOKABLE void untag_all_selected(const QSet<QByteArray> &selected, const QByteArray &tag);
 
     int mid_to_index(QByteArray mid);
+    bool has_tag_filter() const { return !m_tag.isEmpty(); }
 
 public slots:
     void msg_recv_status(int cmd, const QString& mid, const QString& huid);
@@ -78,6 +80,7 @@ public slots:
     void msg_send_progress(QString mid, QString huid, QString msg, int percent);
     void msg_send_status(int cmd, QString huid, QString mid);
     void invalidate_mid(const QByteArray& mid, const QString& huid);
+    void invalidate_mids(const QSet<QByteArray>& mids);
     void invalidate_mid_or_reload(const QByteArray& mid, const QString& huid);
 
     void reload_model(int force = 0);

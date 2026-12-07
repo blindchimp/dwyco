@@ -583,6 +583,9 @@ private:
     void set_user_status_impl(const QString& status);
     void schedule_tox_plink();
     void schedule_tox_saves_changed();
+    // drain the core's precise uid/tag change deltas and apply them only to
+    // the conversations/messages that actually changed.
+    void drain_uid_changes();
 
     QSet<QString> m_tox_online_uids;
     void add_sync_schema_mismatch_uid(const QString &uid);
