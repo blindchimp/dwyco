@@ -666,8 +666,70 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
         break;
 
     case DWYCO_SE_MSG_TAG_CHANGE:
-        emit TheDwycoCore->msg_tag_change_global(namestr, huid);
+    {
+        QString tag = QString::fromLatin1(str_data);
+        emit TheDwycoCore->msg_tag_change_global(namestr, huid, tag, extra_arg);
+        if((tag.isEmpty() || tag == QLatin1String("_hid")) && !huid.isEmpty())
+        {
+            if(Conversation *c = TheConvListModel->getByUid(huid))
+            {
+                if(tag == QLatin1String("_hid") && extra_arg == 1)
+                    c->update_has_hidden(true);
+                else
+                    c->update_has_hidden(dwyco_uid_has_tag(suid.constData(), suid.length(), "_hid"));
+            }
+        }
         break;
+    }
+
+    case DWYCO_SE_UID_TAG_CHANGE:
+    {
+        bool added = (extra_arg != 0);
+        if(str_data == "_ignore")
+        {
+            if(!suid.isEmpty())
+            {
+                if(added)
+                    TheIgnoreListModel->add_uid_to_model(suid);
+                else
+                    TheIgnoreListModel->remove_uid_from_model(suid);
+                if(Conversation *c = TheConvListModel->getByUid(huid))
+                    c->update_is_blocked(added);
+            }
+        }
+        else if(str_data == "_pal")
+        {
+            if(!suid.isEmpty())
+            {
+                if(Conversation *c = TheConvListModel->getByUid(huid))
+                    c->update_pal(added);
+            }
+        }
+        else if(str_data == "_tox_friend")
+        {
+            if(!suid.isEmpty())
+            {
+                ConvListModel::set_tox_friend_cached(suid, added);
+                if(added)
+                    TheConvListModel->add_uid_to_model(suid);
+                else if(Conversation *c = TheConvListModel->getByUid(huid))
+                    c->load_external_state(suid);
+            }
+        }
+        else if(str_data == "_tox")
+        {
+            if(!suid.isEmpty())
+            {
+                if(Conversation *c = TheConvListModel->getByUid(huid))
+                    c->load_external_state(suid);
+            }
+        }
+        else if(str_data == "_tox_save" || str_data == "_tox_active")
+        {
+            TheDwycoCore->schedule_tox_saves_changed();
+        }
+        break;
+    }
 
     case DWYCO_SE_GRP_JOIN_OK:
         emit TheDwycoCore->join_result(namestr, 1);
@@ -2272,10 +2334,7 @@ DwycoCore::init()
     connect(this, SIGNAL(msg_progress(QString,QString,QString,int)), mlm, SLOT(msg_send_progress(QString,QString,QString,int)));
     connect(this, SIGNAL(msg_send_status(int,QString,QString)), mlm, SLOT(msg_send_status(int,QString,QString)));
     connect(this, SIGNAL(msg_pull_ok(QByteArray,QString)), mlm, SLOT(invalidate_mid(QByteArray,QString)));
-    connect(this, SIGNAL(msg_tag_change_global(QByteArray,QString)), mlm, SLOT(invalidate_mid_or_reload(QByteArray,QString)));
-    connect(this, &DwycoCore::msg_tag_change_global, Conv_sort_proxy, []() {
-        Conv_sort_proxy->invalidate_model_filter();
-    });
+    connect(this, SIGNAL(msg_tag_change_global(QByteArray,QString,QString,int)), mlm, SLOT(invalidate_mid_or_reload(QByteArray,QString,QString,int)));
     connect(this, SIGNAL(client_nameChanged(QString)), this, SLOT(update_dwyco_client_name(QString)));
     connect(this, &DwycoCore::use_archivedChanged, reload_conv_list);
     connect(this, SIGNAL(sys_msg_idx_updated(QString)), this, SLOT(internal_cq_check(QString)));

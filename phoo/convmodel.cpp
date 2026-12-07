@@ -89,6 +89,16 @@ ConvListModel::is_uid_tox_friend(const QByteArray& uid)
     return s_tox_friend_prefixes.contains(uid.toHex());
 }
 
+void
+ConvListModel::set_tox_friend_cached(const QByteArray& uid, bool is_friend)
+{
+    QByteArray hex = uid.toHex();
+    if(is_friend)
+        s_tox_friend_prefixes.insert(hex);
+    else
+        s_tox_friend_prefixes.remove(hex);
+}
+
 ConvListModel::ConvListModel(QObject *parent) :
     QQmlObjectListModel<Conversation>(parent, "display", "uid")
 {

@@ -97,6 +97,7 @@ static int Se_cmd_to_api[] =
     DWYCO_SE_MSG_ATTACHMENT_RECEIVE_OK,
     DWYCO_SE_MSG_ATTACHMENT_RECEIVE_FAILED,
     DWYCO_SE_TOX_FRIEND_STATUS_MESSAGE,
+    DWYCO_SE_UID_TAG_CHANGE,
     -1,
 };
 
@@ -296,14 +297,30 @@ se_emit_msg_pull_ok(const vc& mid, const vc& uid)
 }
 
 void
-se_emit_msg_tag_change(const vc& mid, const vc& uid)
+se_emit_msg_tag_change(const vc& mid, const vc& uid, const vc& tag, int added)
 {
     vc v(VC_VECTOR);
     v[0] = SE_MSG_TAG_CHANGE;
-    v[1] = map_to_representative_uid(uid);
+    v[1] = uid.is_nil() ? vc("") : map_to_representative_uid(uid);
     v[2] = mid;
+    v[3] = tag;
+    v[4] = added;
     Se_q.append(v);
     GRTLOG("se_emit_msg_tag_change %s", (const char *)mid, 0);
+    GRTLOGVC(v);
+}
+
+void
+se_emit_uid_tag_change(const vc& uid, const vc& key, const vc& tag, int added)
+{
+    vc v(VC_VECTOR);
+    v[0] = SE_UID_TAG_CHANGE;
+    v[1] = uid.is_nil() ? vc("") : map_to_representative_uid(uid);
+    v[2] = key;
+    v[3] = tag;
+    v[4] = added;
+    Se_q.append(v);
+    GRTLOG("se_emit_uid_tag_change %s", key.type() == VC_STRING ? (const char *)key : "", 0);
     GRTLOGVC(v);
 }
 
@@ -362,6 +379,7 @@ se_process()
         return 0;
     }
     int n = Se_q.num_elems();
+    bool ignore_list_emitted = false;
     for(int i = 0; i < n; ++i)
     {
         GRTLOG("se deliver", 0, 0);
@@ -457,7 +475,6 @@ se_process()
             break;
 
         case SE_MSG_PULL_OK:
-        case SE_MSG_TAG_CHANGE:
             (*dwyco_system_event_callback)(api_cmd,
                                            0,
                                            Se_q[i][1], Se_q[i][1].len(),
@@ -465,6 +482,28 @@ se_process()
                                            0, 0, 0,
                                            0, 0
                                           );
+            break;
+
+        case SE_MSG_TAG_CHANGE:
+        case SE_UID_TAG_CHANGE:
+        {
+            const vc& uid = Se_q[i][1];
+            const vc& key = Se_q[i][2];
+            const vc& tag = Se_q[i][3];
+            int added = (int)Se_q[i][4];
+            int has_uid = (uid.type() == VC_STRING && uid.len() > 0);
+            int has_key = (key.type() == VC_STRING && key.len() > 0);
+            int has_tag = (tag.type() == VC_STRING && tag.len() > 0);
+            (*dwyco_system_event_callback)(api_cmd,
+                                           0,
+                                           has_uid ? (const char *)uid : 0, has_uid ? uid.len() : 0,
+                                           has_key ? (const char *)key : 0, has_key ? key.len() : 0,
+                                           has_tag ? DWYCO_TYPE_STRING : 0,
+                                           has_tag ? (const char *)tag : 0,
+                                           has_tag ? tag.len() : 0,
+                                           0, added
+                                          );
+        }
             break;
 
         case SE_GRP_JOIN_FAIL:
@@ -489,6 +528,9 @@ se_process()
             break;
 
         case SE_IGNORE_LIST_CHANGE:
+            if(ignore_list_emitted)
+                break;
+            ignore_list_emitted = true;
             (*dwyco_system_event_callback)(api_cmd,
                                            0,
                                            0, 0,

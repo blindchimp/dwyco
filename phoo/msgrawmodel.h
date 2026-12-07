@@ -9,7 +9,9 @@
 #ifndef MSGRAWMODEL_H
 #define MSGRAWMODEL_H
 #include <QAbstractListModel>
+#include <QHash>
 #include <QMap>
+#include <QSet>
 #include "QQmlVarPropertyHelpers.h"
 #include "dlli.h"
 
@@ -70,6 +72,7 @@ public:
     Q_INVOKABLE void untag_all_selected(const QSet<QByteArray> &selected, const QByteArray &tag);
 
     int mid_to_index(QByteArray mid);
+    bool is_removed_mid(const QByteArray& mid) const { return removed_mids.contains(mid); }
 
 public slots:
     void msg_recv_status(int cmd, const QString& mid, const QString& huid);
@@ -78,7 +81,7 @@ public slots:
     void msg_send_progress(QString mid, QString huid, QString msg, int percent);
     void msg_send_status(int cmd, QString huid, QString mid);
     void invalidate_mid(const QByteArray& mid, const QString& huid);
-    void invalidate_mid_or_reload(const QByteArray& mid, const QString& huid);
+    void invalidate_mid_or_reload(const QByteArray& mid, const QString& huid, const QString& tag = QString(), int added = -1);
 
     void reload_model(int force = 0);
     void reload_model2(const QString&);
@@ -95,6 +98,9 @@ private:
     int count_qd_msgs;
     int count_inbox_msgs;
     QMap<QByteArray, int> Send_to_percent;
+    QHash<QByteArray, int> mid_to_row;
+    bool mid_to_row_dirty;
+    QSet<QByteArray> removed_mids;
 
     QVariant qd_data (int r, int role = Qt::DisplayRole ) const;
     QVariant inbox_data (int r, int role = Qt::DisplayRole ) const;

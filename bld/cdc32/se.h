@@ -113,6 +113,8 @@ enum dwyco_sys_event {
 
     // a tox friend changed their status message
     SE_TOX_FRIEND_STATUS_MESSAGE,
+
+    SE_UID_TAG_CHANGE,
 };
 
 // at this point, the id can be a uid or a mid
@@ -132,7 +134,8 @@ void se_emit_incoming_attachment_status(const vc &uid, const vc &xfer_id, const 
 void se_emit_incoming_attachment_ok(const vc &uid, const vc &xfer_id, const vc &display_name);
 void se_emit_incoming_attachment_failed(const vc &uid, const vc &xfer_id, const vc &display_name);
 void se_emit_msg_pull_ok(const vc &mid, const vc &uid);
-void se_emit_msg_tag_change(const vc &mid, const vc &uid);
+void se_emit_msg_tag_change(const vc &mid, const vc &uid, const vc &tag = vcnil, int added = -1);
+void se_emit_uid_tag_change(const vc &uid, const vc &key, const vc &tag, int added);
 void se_emit_join(const vc &gname, int res);
 void se_emit_group_status_change();
 void se_emit_uid_list_changed();

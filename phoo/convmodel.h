@@ -75,6 +75,7 @@ public:
 
     static void refresh_tox_friend_cache();
     static bool is_uid_tox_friend(const QByteArray& uid);
+    static void set_tox_friend_cached(const QByteArray& uid, bool is_friend);
 
     void set_all_selected(bool);
     void obliterate_all_selected();

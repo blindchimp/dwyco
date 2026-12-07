@@ -516,9 +516,18 @@ void DWYCOEXPORT dwyco_chat_send_data(const char *txt, int txt_len, int pic_type
 // args: uid = friend pseudo uid, name = new status message.
 #define DWYCO_SE_TOX_FRIEND_STATUS_MESSAGE 69
 
+// a uid-scoped or key-scoped tag changed during sync.
+// args: uid = representative binary uid (may be empty for non-uid keys such as
+// _tox_save/_tox_active), name = raw tag key (hex uid or hex pubkey),
+// val = tag name (DWYCO_TYPE_STRING), extra_arg = 1 (added) or 0 (removed).
+#define DWYCO_SE_UID_TAG_CHANGE 70
+
 
 // you get this message to indicate a message has content that is now locally accessible
 #define DWYCO_SE_MSG_PULL_OK 36
+// args: uid = representative binary uid (may be empty if mid not in gi),
+// name = mid, val = tag name (DWYCO_TYPE_STRING, optional),
+// extra_arg = 1 (added), 0 (removed), or -1 (unknown).
 #define DWYCO_SE_MSG_TAG_CHANGE 37
 
 #define DWYCO_SE_GRP_STATUS_CHANGE 38

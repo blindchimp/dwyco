@@ -160,27 +160,65 @@ msglist_raw::msg_send_status(int cmd, QString, QString mid)
 void
 msglist_raw::invalidate_mid(const QByteArray& mid, const QString& huid)
 {
-    //if(huid != uid())
-    //    return;
+    if(m_tag.isEmpty() && !huid.isEmpty() && huid != m_uid)
+        return;
     int midi = mid_to_index(mid);
     if(midi == -1)
         return;
 
     QModelIndex mi = index(midi, 0);
+    // empty roles ensures QSortFilterProxyModel (dynamicSortFilter) re-evaluates
+    // filterAcceptsRow for this single row without a full invalidateFilter().
     emit dataChanged(mi, mi, QVector<int>());
-    emit invalidate_item(mid);
-    // probably needs an emit or something invalidateFilter();
-
 }
 
 void
-msglist_raw::invalidate_mid_or_reload(const QByteArray& mid, const QString& huid)
+msglist_raw::invalidate_mid_or_reload(const QByteArray& mid, const QString& huid, const QString& tag, int added)
 {
     if(m_tag.length() > 0)
     {
-        reload_model(1);
+        if(tag.isEmpty())
+        {
+            reload_model(1);
+            return;
+        }
+        if(tag == m_tag)
+        {
+            if(added == 0)
+            {
+                int midi = mid_to_index(mid);
+                if(midi == -1)
+                    return;
+                removed_mids.insert(mid);
+                QModelIndex mi = index(midi, 0);
+                emit dataChanged(mi, mi, QVector<int>());
+                return;
+            }
+            if(added == 1 && removed_mids.remove(mid))
+            {
+                invalidate_mid(mid, QString());
+                return;
+            }
+            reload_model(1);
+            return;
+        }
+        if(tag == QLatin1String("_trash") ||
+           tag == QLatin1String("_hid") ||
+           tag == QLatin1String("_fav") ||
+           tag == QLatin1String("_tox_mid"))
+        {
+            invalidate_mid(mid, QString());
+        }
         return;
     }
+    if(!huid.isEmpty() && huid != m_uid)
+        return;
+    if(!tag.isEmpty() &&
+       tag != QLatin1String("_fav") &&
+       tag != QLatin1String("_hid") &&
+       tag != QLatin1String("_trash") &&
+       tag != QLatin1String("_tox_mid"))
+        return;
     invalidate_mid(mid, huid);
 }
 
@@ -273,16 +311,21 @@ msglist_raw::msg_recv_status(int cmd, const QString &smid, const QString &shuid)
 int
 msglist_raw::mid_to_index(QByteArray bmid)
 {
-    int n = rowCount();
-    for(int i = 0; i < n; ++i)
+    if(mid_to_row_dirty)
     {
-        QModelIndex mi = index(i, 0);
-        if(data(mi, MID).toByteArray() == bmid)
+        mid_to_row.clear();
+        int n = rowCount();
+        mid_to_row.reserve(n);
+        for(int i = 0; i < n; ++i)
         {
-            return i;
+            QModelIndex mi = index(i, 0);
+            QByteArray m = data(mi, MID).toByteArray();
+            if(!mid_to_row.contains(m))
+                mid_to_row.insert(m, i);
         }
+        mid_to_row_dirty = false;
     }
-    return -1;
+    return mid_to_row.value(bmid, -1);
 }
 
 void
@@ -293,11 +336,7 @@ msglist_raw::mid_tag_changed(QString mid)
         return;
     QModelIndex mi = index(midi, 0);
 
-    QVector<int> roles;
-    roles.append(IS_HIDDEN);
-    roles.append(IS_FAVORITE);
-    emit dataChanged(mi, mi, roles);
-    emit invalidate_item(mid.toLatin1());
+    emit dataChanged(mi, mi, QVector<int>());
 }
 
 void
@@ -449,6 +488,7 @@ msglist_raw::msglist_raw(QObject *p)
     count_inbox_msgs = 0;
     count_msg_idx = 0;
     count_qd_msgs = 0;
+    mid_to_row_dirty = true;
     QObject::connect(this, &msglist_raw::uidChanged, this, &msglist_raw::reload_model2);
     QObject::connect(this, &msglist_raw::tagChanged, this, &msglist_raw::reload_model2);
     mlm = this;
@@ -505,6 +545,7 @@ msglist_raw::check_inbox_model()
 
             inbox_msgs = qnew_im;
             count_inbox_msgs = qnew_im.rows();
+            mid_to_row_dirty = true;
             endInsertRows();
             return 1;
         }
@@ -516,6 +557,7 @@ msglist_raw::check_inbox_model()
 
             inbox_msgs = qnew_im;
             count_inbox_msgs = qnew_im.rows();
+            mid_to_row_dirty = true;
             endRemoveRows();
             return 1;
         }
@@ -538,6 +580,7 @@ msglist_raw::reload_inbox_model()
 
     inbox_msgs = 0;
     count_inbox_msgs = 0;
+    mid_to_row_dirty = true;
 
     if(buid.length() != 10)
     {
@@ -625,6 +668,7 @@ msglist_raw::reload_model(int force)
                 qm.release();
                 msg_idx = qcmi;
                 count_msg_idx = qcmi.rows();
+                mid_to_row_dirty = true;
                 if(new_rows > 0)
                     endInsertRows();
                 return;
@@ -662,6 +706,8 @@ msglist_raw::reload_model(int force)
     count_inbox_msgs = 0;
     count_msg_idx = 0;
     count_qd_msgs = 0;
+    mid_to_row_dirty = true;
+    removed_mids.clear();
     // ugh, need to fix this to validate the uid some way
     if(buid.length() != 10 && m_tag.length() == 0)
     {

@@ -181,11 +181,17 @@ Page {
             fav = core.has_tag_message(msgviewer.mid, "_fav")
             hid = core.has_tag_message(msgviewer.mid, "_hid")
         }
-        function onMsg_tag_change_global(changed_mid, huid) {
+        function onMsg_tag_change_global(changed_mid, huid, tag, added) {
             if(changed_mid != msgviewer.mid)
                 return
-            fav = core.has_tag_message(msgviewer.mid, "_fav")
-            hid = core.has_tag_message(msgviewer.mid, "_hid")
+            if(tag === "_fav" && added >= 0) {
+                fav = (added !== 0)
+            } else if(tag === "_hid" && added >= 0) {
+                hid = (added !== 0)
+            } else if(!tag || tag.length === 0) {
+                fav = core.has_tag_message(msgviewer.mid, "_fav")
+                hid = core.has_tag_message(msgviewer.mid, "_hid")
+            }
         }
         function onQt_app_state_change(app_state) {
             if(app_state === 0) {

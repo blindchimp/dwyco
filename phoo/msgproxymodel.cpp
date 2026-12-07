@@ -39,10 +39,10 @@ msgproxy_model::msgproxy_model(QObject *p) :
     filter_tox_active = false;
     msglist_raw *m = new msglist_raw(p);
     setSourceModel(m);
+    setDynamicSortFilter(true);
     QObject::connect(this, &msgproxy_model::uidChanged, m, &msglist_raw::set_uid);
     QObject::connect(this, &msgproxy_model::uidChanged, this, &msgproxy_model::update_tox_filter);
     QObject::connect(this, &msgproxy_model::tagChanged, m, &msglist_raw::set_tag);
-    QObject::connect(m, &msglist_raw::invalidate_item, this, &msgproxy_model::refilter);
 #ifdef DWYCO_MODEL_TEST
     new QAbstractItemModelTester(this);
 #endif
@@ -252,10 +252,13 @@ msgproxy_model::filterAcceptsRow(int source_row, const QModelIndex &source_paren
     QAbstractItemModel *alm = sourceModel();
     const QModelIndex qmis =  alm->index(source_row, 0);
 
+    QByteArray bmid = alm->data(qmis, msglist_raw::MID).toByteArray();
+    if(SM->is_removed_mid(bmid))
+        return false;
+
     if(filter_show_trash == false)
     {
-        QVariant mid = alm->data(qmis, msglist_raw::MID);
-        int trashed = dwyco_mid_has_tag(mid.toByteArray().constData(), "_trash");
+        int trashed = dwyco_mid_has_tag(bmid.constData(), "_trash");
         if(trashed)
             return false;
     }
@@ -280,17 +283,15 @@ msgproxy_model::filterAcceptsRow(int source_row, const QModelIndex &source_paren
     }
     if(filter_show_hidden == 0)
     {
-        QVariant mid = alm->data(qmis, msglist_raw::MID);
-        int hidden = dwyco_mid_has_tag(mid.toByteArray().constData(), "_hid");
+        int hidden = dwyco_mid_has_tag(bmid.constData(), "_hid");
         if(hidden)
             return false;
     }
 
     if(filter_tox_active)
     {
-        QVariant mid = alm->data(qmis, msglist_raw::MID);
         DWYCO_LIST l;
-        if(dwyco_get_mid_tag_payload(mid.toByteArray().constData(), "_tox_mid", &l))
+        if(dwyco_get_mid_tag_payload(bmid.constData(), "_tox_mid", &l))
         {
             simple_scoped pl(l);
             if(!pl.is_nil(0, DWYCO_NO_COLUMN) && pl.get<QByteArray>(0) != active_pseudo)
