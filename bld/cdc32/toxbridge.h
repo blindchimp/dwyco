@@ -37,6 +37,9 @@ void tox_bridge_cleanup_incomplete();
 // tox_bridge_init passes it to toxp_init as the candidate password and a new
 // identity that happens to share a password would unlock without prompting.
 // when adding a new save-swapping path, clear it too.
+// true whenever the save is encrypted and tox is stopped without a usable
+// remembered password. derived from the current save/password state, so it is
+// correct before any start attempt and after an offline unlock or sign out.
 int tox_bridge_needs_password();
 int tox_bridge_unlock(const uint8_t *pw, int pw_len);
 int tox_bridge_set_password(const uint8_t *pw, int pw_len);
@@ -44,6 +47,18 @@ int tox_bridge_has_password();
 // verify that pw matches the on-disk profile password (1 if ok, or no
 // password set). does not alter the running instance.
 int tox_bridge_check_password(const uint8_t *pw, int pw_len);
+// remember the password for an encrypted save WITHOUT starting tox. validates
+// against the file first, leaves the previous password alone on failure, and
+// clears Needs_password on success so the ui shows the save as signed out
+// rather than locked. tox_bridge_init will still use the remembered password
+// when the user actually signs in. subject to the same save-swap invariant as
+// above, and never persisted across a restart.
+int tox_bridge_unlock_offline(const uint8_t *pw, int pw_len);
+// validate pw against a published '_tox_save' payload (ascii hex mid) without
+// adopting it, starting tox, or touching the remembered password. used before
+// an adopt so a wrong password cannot overwrite the save on disk.
+int tox_bridge_check_shared_password(const char *mid_hex, int mid_hex_len,
+                                     const uint8_t *pw, int pw_len);
 
 // import a qTox-style .tox file as the active profile. the existing profile
 // is validated/decrypted (src_pw), backed up to replaced_tox_save[.N].tox
@@ -107,9 +122,10 @@ enum {
     // against. a normal state, not a problem.
     TOX_DIFF_NOT_SHARED,
     // one of the two copies could not be opened, so no comparison was
-    // possible. happens when the save is password protected and either tox
-    // is stopped (no password to hand) or the published copy was encrypted
-    // under a different password.
+    // possible. happens when the save is password protected and no password
+    // has been supplied in this session (or the published copy was encrypted
+    // under a different password). tox_bridge_unlock_offline can supply one
+    // without starting tox.
     TOX_DIFF_UNREADABLE,
     // the published copy belongs to a different tox-id than the save on
     // disk. shouldn't be reachable (the tag mid is the pubkey, and

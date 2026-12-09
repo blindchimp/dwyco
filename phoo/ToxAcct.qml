@@ -242,6 +242,24 @@ Page {
         doRefresh()
     }
 
+    // remember the password for the save on disk without starting tox or
+    // claiming the identity. this is enough for tox_state to compare the save
+    // with the group's copy while signed out; the "Sign in" button then uses
+    // the remembered password instead of asking again. a wrong password never
+    // replaces one that was previously remembered successfully.
+    function unlockLocal() {
+        if(!core.tox_unlock_offline(heroPwInput.text)) {
+            showBanner("Wrong password.", true)
+            heroPwInput.text = ""
+            heroPwInput.forceActiveFocus()
+            doRefresh()
+            return
+        }
+        heroPwInput.text = ""
+        showBanner("Password remembered. You can compare now, or sign in.")
+        doRefresh()
+    }
+
     // using a shared tox-id. the row is passed in because the list refreshes
     // out from under any live index while dialogs are open. the password comes
     // from the confirm dialog instead of an inline field, so the row and its
@@ -263,6 +281,16 @@ Page {
         if(!pendingUseRow)
             return
         usePwError.text = ""
+        // picking a shared identity overwrites the save on disk, so check the
+        // password against the published copy first. a wrong one must leave
+        // the save currently on disk (and its cached name/address) untouched.
+        if(pendingUseRow.encrypted === true
+           && !core.tox_check_shared_password(pendingUseRow.mid, usePwInput.text)) {
+            usePwError.text = "Wrong password."
+            usePwInput.text = ""
+            usePwInput.forceActiveFocus()
+            return
+        }
         // picking a shared identity overwrites the save on disk, so the
         // remembered name/address describe the identity being replaced. drop
         // them up front; if the sign in then fails the next refresh re-caches
@@ -773,7 +801,9 @@ function doUnshare(row) {
                         spacing: mm(1)
 
                         Label {
-                            text: "Enter the password to sign in to this save."
+                            text: "Enter the password to read this save. "
+                                  + "You can compare it with your other devices "
+                                  + "without signing in."
                             font.pixelSize: dp(11)
                             color: secondary_text
                             wrapMode: Text.WordWrap
@@ -789,12 +819,13 @@ function doUnshare(row) {
                                 echoMode: TextInput.Password
                                 placeholderText: "Password"
                                 Layout.fillWidth: true
-                                onAccepted: signInLocal()
+                                onAccepted: unlockLocal()
                             }
 
                             Button {
                                 text: "Unlock"
-                                onClicked: signInLocal()
+                                enabled: heroPwInput.text.length > 0
+                                onClicked: unlockLocal()
                             }
                         }
                     }
@@ -1552,14 +1583,14 @@ function doUnshare(row) {
 
             Label {
                 text: "This deletes the Tox save on this device. Your Tox ID and "
-                      + "friend list are gone. A copy of the current save is saved "
+                      + "friend list will be deleted. A copy of the current save is saved "
                       + "to disk first."
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
 
             Label {
-                text: "Your messages, contacts and Dwyco account are not affected."
+                text: "Existing messages, contacts and Dwyco account are not affected."
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

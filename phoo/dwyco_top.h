@@ -401,9 +401,16 @@ public:
     Q_INVOKABLE QString tox_get_self_address();
     Q_INVOKABLE bool tox_needs_password();
     Q_INVOKABLE bool tox_unlock(const QString& pw);
+    // validate and remember pw for the save on disk without starting tox, so
+    // the diff can be computed while signed out. the later sign-in uses the
+    // remembered password without asking again.
+    Q_INVOKABLE bool tox_unlock_offline(const QString& pw);
     Q_INVOKABLE bool tox_set_profile_password(const QString& pw);
     Q_INVOKABLE bool tox_has_profile_password();
     Q_INVOKABLE bool tox_check_password(const QString& pw);
+    // validate pw against a published save before adopting it, so a wrong
+    // password cannot overwrite the save on disk.
+    Q_INVOKABLE bool tox_check_shared_password(const QString& mid, const QString& pw);
     Q_INVOKABLE bool tox_file_is_encrypted(const QString& path);
     Q_INVOKABLE QString tox_import_profile(const QString& path, const QString& pw, bool makeBackup);
     Q_INVOKABLE QString tox_export_profile(const QString& path);

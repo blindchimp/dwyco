@@ -2312,9 +2312,18 @@ int DWYCOEXPORT dwyco_tox_get_name(char **out, int *len_out);
 int DWYCOEXPORT dwyco_tox_get_status_message(char **out, int *len_out);
 int DWYCOEXPORT dwyco_tox_needs_password();
 int DWYCOEXPORT dwyco_tox_unlock(const char *pw, int pw_len);
+// validate and remember the password for the save on disk WITHOUT starting
+// tox, so compare_saves can read an encrypted save while signed out. on a
+// wrong password nothing already remembered is changed.
+int DWYCOEXPORT dwyco_tox_unlock_offline(const char *pw, int pw_len);
 int DWYCOEXPORT dwyco_tox_set_profile_password(const char *pw, int pw_len);
 int DWYCOEXPORT dwyco_tox_has_profile_password();
 int DWYCOEXPORT dwyco_tox_check_password(const char *pw, int pw_len);
+// validate pw against a published save (ascii hex mid) without adopting it
+// or starting tox. use before dwyco_tox_select_save so a wrong password
+// cannot overwrite the save on disk.
+int DWYCOEXPORT dwyco_tox_check_shared_password(const char *mid_hex, int mid_hex_len,
+                                                const char *pw, int pw_len);
 int DWYCOEXPORT dwyco_tox_file_is_encrypted(const char *path);
 int DWYCOEXPORT dwyco_import_tox_profile(const char *src_path, const char *src_pw, int src_pw_len,
                                          int make_backup, char *err_buf, int err_buf_len);
@@ -2367,8 +2376,9 @@ int DWYCOEXPORT dwyco_tox_list_saves(DWYCO_LIST *list_out);
 // note "same" means the same in those fields, not byte identical. a tox save
 // also carries connection state that changes on its own, and that is
 // deliberately not reported as a difference. returns 0 when there is no local
-// save. a password protected save reports "unreadable" when tox is stopped or
-// the published copy uses a different password, since neither can be opened.
+// save. a password protected save reports "unreadable" when no password has
+// been supplied in this session (dwyco_tox_unlock_offline supplies one without
+// signing in) or the published copy uses a different password.
 int DWYCOEXPORT dwyco_tox_compare_saves(DWYCO_LIST *list_out);
 
 // adopt the published identity whose mid is mid_hex (ascii hex pubkey) as the

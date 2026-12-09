@@ -1750,7 +1750,20 @@ tox_bridge_shutdown()
 int
 tox_bridge_needs_password()
 {
-    return Needs_password;
+    // derive this rather than just returning the flag from the last init:
+    // the flag is only meaningful after a start attempt, but the ui asks
+    // while tox is stopped too (eg. at startup with auto-login off, or after
+    // an offline unlock). a password is needed whenever the save is locked
+    // and we have not remembered a usable one. Needs_password also stays set
+    // after a failed unlock, so a wrong password still shows as locked even
+    // though it is sitting in Active_password.
+    if(Started)
+        return 0;
+    if(!tox_bridge_save_is_encrypted())
+        return 0;
+    if(Needs_password)
+        return 1;
+    return Active_password ? 0 : 1;
 }
 
 int
@@ -1785,6 +1798,46 @@ tox_bridge_check_password(const uint8_t *pw, int pw_len)
     if(Save_file.length() == 0)
         return 0;
     return toxp_check_password(dwyco::newfn(Save_file).c_str(), pw, pw_len);
+}
+
+int
+tox_bridge_unlock_offline(const uint8_t *pw, int pw_len)
+{
+    // remember the password for the save on disk without bringing tox up.
+    // compare_saves decodes both copies with the remembered password while
+    // tox is stopped, so this is all that is needed to make that work after a
+    // restart (the password itself is never persisted).
+    if(Started)
+        return 1;
+    ensure_save_file();
+    if(!tox_bridge_check_password(pw, pw_len))
+        return 0;
+    // only replace an already remembered password after the new one has been
+    // verified, so a typo cannot make an otherwise readable save unreadable.
+    set_active_password(pw, pw_len);
+    Needs_password = 0;
+    return 1;
+}
+
+int
+tox_bridge_check_shared_password(const char *mid_hex, int mid_hex_len,
+                                 const uint8_t *pw, int pw_len)
+{
+    // validate a password against a published save before adopting it. the
+    // adopt path overwrites the save on disk, so a wrong password must be
+    // caught here first. like compare_saves this is entirely offline: the
+    // published bytes are decoded with the supplied password, nothing is
+    // written and the remembered password is left alone.
+    if(!sql_is_initialized() || !mid_hex || mid_hex_len <= 0)
+        return 0;
+    vc mid(VC_BSTRING, mid_hex, mid_hex_len);
+    vc win = sql_get_tag_payload_ranked(mid, "_tox_save");
+    if(win.num_elems() < 3)
+        return 0;
+    vc bytes = win[2];
+    vc summary;
+    return toxp_save_summary((const char *)bytes, (int)bytes.len(), pw, pw_len,
+                             summary) ? 1 : 0;
 }
 
 int

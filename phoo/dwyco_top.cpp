@@ -3497,6 +3497,20 @@ DwycoCore::tox_unlock(const QString& pw)
 }
 
 bool
+DwycoCore::tox_unlock_offline(const QString& pw)
+{
+    QByteArray bpw = pw.toUtf8();
+    int ret = dwyco_tox_unlock_offline(bpw.constData(), bpw.length());
+    if(ret)
+    {
+        // tox_state.refresh() re-samples needs_password (now clear) and
+        // recomputes the diff with the password we just remembered.
+        emit tox_saves_changed();
+    }
+    return ret != 0;
+}
+
+bool
 DwycoCore::tox_set_profile_password(const QString& pw)
 {
     QByteArray bpw = pw.toUtf8();
@@ -3514,6 +3528,15 @@ DwycoCore::tox_check_password(const QString& pw)
 {
     QByteArray bpw = pw.toUtf8();
     return dwyco_tox_check_password(bpw.constData(), bpw.length()) != 0;
+}
+
+bool
+DwycoCore::tox_check_shared_password(const QString& mid, const QString& pw)
+{
+    QByteArray bmid = mid.toLatin1();
+    QByteArray bpw = pw.toUtf8();
+    return dwyco_tox_check_shared_password(bmid.constData(), bmid.length(),
+                                           bpw.constData(), bpw.length()) != 0;
 }
 
 bool

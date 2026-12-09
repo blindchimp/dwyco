@@ -9894,6 +9894,13 @@ dwyco_tox_unlock(const char *pw, int pw_len)
 
 DWYCOEXPORT
 int
+dwyco_tox_unlock_offline(const char *pw, int pw_len)
+{
+    return dwyco::tox_bridge_unlock_offline((const uint8_t *)pw, pw_len);
+}
+
+DWYCOEXPORT
+int
 dwyco_tox_set_profile_password(const char *pw, int pw_len)
 {
     return dwyco::tox_bridge_set_password((const uint8_t *)pw, pw_len);
@@ -9911,6 +9918,15 @@ int
 dwyco_tox_check_password(const char *pw, int pw_len)
 {
     return dwyco::tox_bridge_check_password((const uint8_t *)pw, pw_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_check_shared_password(const char *mid_hex, int mid_hex_len,
+                                const char *pw, int pw_len)
+{
+    return dwyco::tox_bridge_check_shared_password(mid_hex, mid_hex_len,
+                                                   (const uint8_t *)pw, pw_len);
 }
 
 DWYCOEXPORT

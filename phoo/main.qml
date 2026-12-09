@@ -433,8 +433,14 @@ ApplicationWindow {
                 state = "empty"
             else if (enabled && !needsPassword)
                 state = "signedin"
+            // an encrypted save is only "locked" while a password is still
+            // missing. an offline unlock (or a sign out with the password
+            // still remembered) moves it to "signedout", where "Sign in"
+            // starts tox without asking for the password again.
+            else if (encrypted && needsPassword)
+                state = "locked"
             else
-                state = encrypted ? "locked" : "signedout"
+                state = "signedout"
 
             if (state === "signedin") {
                 displayIdCached = false
