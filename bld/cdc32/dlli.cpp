@@ -10372,25 +10372,6 @@ dwyco_uid_is_tox_friend(const char *uid, int len_uid)
 
 DWYCOEXPORT
 int
-dwyco_tox_get_device_uid(char **out, int *len_out)
-{
-    vc mids = sql_get_tagged_mids2("_tox_device");
-    if(mids.num_elems() == 0)
-        return 0;
-    vc hex_uid = mids[0][0];
-    vc uid = from_hex(hex_uid);
-    if(out)
-    {
-        *out = new char[uid.len()];
-        memcpy(*out, (const char *)uid, uid.len());
-    }
-    if(len_out)
-        *len_out = uid.len();
-    return 1;
-}
-
-DWYCOEXPORT
-int
 dwyco_tox_available()
 {
 #ifdef DWYCO_TOXCORE

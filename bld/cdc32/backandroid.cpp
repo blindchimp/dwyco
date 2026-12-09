@@ -376,7 +376,6 @@ unified_backup(const char *fn, int include_account_info, int max_size_mb)
             sql("insert into static_uid_tags values('_pal')");
             sql("insert into static_uid_tags values('_leader')");
             sql("insert into static_uid_tags values('_tox_friend')");
-            sql("insert into static_uid_tags values('_tox_device')");
             sql("insert into static_uid_tags values('_tox')");
             // note: unlike the main db's static_uid_tags (where these are
             // excluded on purpose so leaving a group purges them), a backup

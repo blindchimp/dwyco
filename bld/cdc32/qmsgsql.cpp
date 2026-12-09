@@ -54,7 +54,7 @@ using namespace dwyco::qmsgsql;
 // the tox identity tags. builds that do not advertize the "tox tags" config key
 // are not sent any of these tags (or their payloads) during sync. everything
 // else syncs normally.
-#define TOX_TAGS "'_tox','_tox_device','_tox_friend','_tox_mid','_tox_save','_tox_active'"
+#define TOX_TAGS "'_tox','_tox_friend','_tox_mid','_tox_save','_tox_active'"
 
 DwString Schema_version_hack;
 ssns::signal1<vc> Qmsg_update;
@@ -210,7 +210,6 @@ QMsgSql::init_schema_fav()
     sql_simple("insert into static_crdt_tags values('_leader')");
     sql_simple("insert into static_crdt_tags values('_trash')");
     sql_simple("insert into static_crdt_tags values('_tox_friend')");
-    sql_simple("insert into static_crdt_tags values('_tox_device')");
     sql_simple("insert into static_crdt_tags values('_tox')");
     sql_simple("insert into static_crdt_tags values('_tox_mid')");
     // note: _tox_save mid is hex(tox pubkey), payload is the raw bytes of
@@ -1103,9 +1102,8 @@ is_uid_tag(const vc& tag)
     static const vc t_leader("_leader");
     static const vc t_tox("_tox");
     static const vc t_tox_friend("_tox_friend");
-    static const vc t_tox_device("_tox_device");
     return tag == t_ignore || tag == t_pal || tag == t_leader ||
-           tag == t_tox || tag == t_tox_friend || tag == t_tox_device;
+           tag == t_tox || tag == t_tox_friend;
 }
 
 static
@@ -1925,7 +1923,6 @@ init_qmsg_sql()
     sql_simple("insert into static_uid_tags values('_pal')");
     sql_simple("insert into static_uid_tags values('_leader')");
     sql_simple("insert into static_uid_tags values('_tox_friend')");
-    sql_simple("insert into static_uid_tags values('_tox_device')");
     sql_simple("insert into static_uid_tags values('_tox')");
     // note: '_tox_save' and '_tox_active' are intentionally NOT listed here.
     // their mids are hex(pubkey), which never appear in msg_idx, so the

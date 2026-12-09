@@ -160,7 +160,6 @@ Received messages go through `store_direct()` (the normal Dwyco message storage 
 ### CRDT Tags for Cross-Device Sync
 
 - `_tox_friend` tag: mid is `hex(pseudo_uid)`, the friend's display name rides in the CRDT tag payload. Replicates friend name mappings to all paired devices
-- `_tox_device` tag: Value `hex(My_UID)` identifies the Dwyco UID that has tox enabled
 - These tags are registered as static CRDT tags in `qmsgsql.cpp` and processed in `import_remote_tupdate()` (which reads the friend name from the tag payload)
 - Allows non-tox clients on the same account to see tox friend names
 

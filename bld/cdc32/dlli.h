@@ -2417,7 +2417,6 @@ int DWYCOEXPORT dwyco_tox_set_avatar(const char *data, int data_len);
 int DWYCOEXPORT dwyco_tox_clear_avatar();
 
 int DWYCOEXPORT dwyco_uid_is_tox_friend(const char *uid, int len_uid);
-int DWYCOEXPORT dwyco_tox_get_device_uid(char **out, int *len_out);
 
 int DWYCOEXPORT dwyco_tox_available(void);
 
