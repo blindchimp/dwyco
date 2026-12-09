@@ -684,6 +684,11 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
 
     case DWYCO_SE_UID_TAG_CHANGE:
     {
+        // any uid-scoped tag can affect the tox identity list: _tox_save and
+        // _tox_active change its membership/claim, while _tox/_tox_friend
+        // change the names it shows. the old generic uid-tag event covered all
+        // of them; keep that behavior. schedule_tox_saves_changed() coalesces.
+        TheDwycoCore->schedule_tox_saves_changed();
         bool added = (extra_arg != 0);
         if(str_data == "_ignore")
         {
@@ -723,10 +728,6 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
                 if(Conversation *c = TheConvListModel->getByUid(huid))
                     c->load_external_state(suid);
             }
-        }
-        else if(str_data == "_tox_save" || str_data == "_tox_active")
-        {
-            TheDwycoCore->schedule_tox_saves_changed();
         }
         break;
     }
