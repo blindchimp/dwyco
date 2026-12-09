@@ -173,8 +173,11 @@ msglist_raw::invalidate_mid(const QByteArray& mid, const QString& huid)
 }
 
 void
-msglist_raw::invalidate_mid_or_reload(const QByteArray& mid, const QString& huid, const QString& tag, int added)
+msglist_raw::invalidate_mid_or_reload(const QString& smid, const QString& huid, const QString& tag, int added)
 {
+    // the signal carries the mid as ascii hex so QML can use it directly;
+    // the model keys everything on the byte form.
+    QByteArray mid = smid.toLatin1();
     if(m_tag.length() > 0)
     {
         if(tag.isEmpty())

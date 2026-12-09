@@ -65,6 +65,14 @@ Conversation::load_external_state(const QByteArray& uid)
     }
 }
 
+// the cache is keyed on the ascii hex of the 10-byte pseudo uid, which is
+// the first 10 bytes of the tox pubkey. normalize every key the same way so
+// the live-list refresh and the incremental tag events agree.
+static QByteArray tox_friend_key(const QByteArray& uid_or_pubkey)
+{
+    return uid_or_pubkey.toHex().left(20);
+}
+
 void
 ConvListModel::refresh_tox_friend_cache()
 {
@@ -77,22 +85,21 @@ ConvListModel::refresh_tox_friend_cache()
     for(int i = 0; i < n; ++i)
     {
         QByteArray pk = qfl.get<QByteArray>(i, DWYCO_TF_PUBKEY);
-        QByteArray pkhex = pk.toHex();
-        if(pkhex.length() >= 20)
-            s_tox_friend_prefixes.insert(pkhex.left(20));
+        if(pk.length() >= 10)
+            s_tox_friend_prefixes.insert(tox_friend_key(pk));
     }
 }
 
 bool
 ConvListModel::is_uid_tox_friend(const QByteArray& uid)
 {
-    return s_tox_friend_prefixes.contains(uid.toHex());
+    return s_tox_friend_prefixes.contains(tox_friend_key(uid));
 }
 
 void
 ConvListModel::set_tox_friend_cached(const QByteArray& uid, bool is_friend)
 {
-    QByteArray hex = uid.toHex();
+    QByteArray hex = tox_friend_key(uid);
     if(is_friend)
         s_tox_friend_prefixes.insert(hex);
     else

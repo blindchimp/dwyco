@@ -506,9 +506,33 @@ void DWYCOEXPORT dwyco_chat_send_data(const char *txt, int txt_len, int pic_type
 
 #define DWYCO_SE_MSG_DOWNLOAD_PROGRESS 35
 
+// incoming direct attachment transfer (not a server download)
+// args: uid = sender, name = sanitized display name (empty for
+// non-file/video/audio attachments), value = internal transfer id,
+// extra_arg = percent (-1 for failure).
+#define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_START 65
+#define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_STATUS 66
+#define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_OK 67
+#define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_FAILED 68
+
+// a tox friend changed their status message.
+// args: uid = friend pseudo uid, name = new status message.
+#define DWYCO_SE_TOX_FRIEND_STATUS_MESSAGE 69
+
+// a uid-scoped or key-scoped tag changed during sync.
+// args: uid = representative binary uid (may be empty for non-uid keys such as
+// _tox_save/_tox_active), name = tag key as ascii hex (hex uid or hex pubkey,
+// NOT raw bytes), val = tag name (DWYCO_TYPE_STRING),
+// extra_arg = 1 (added) or 0 (removed).
+#define DWYCO_SE_UID_TAG_CHANGE 70
+
 
 // you get this message to indicate a message has content that is now locally accessible
 #define DWYCO_SE_MSG_PULL_OK 36
+// args: uid = representative binary uid (may be empty if mid not in gi),
+// name = message id as ascii hex (same form the models report, NOT raw bytes),
+// val = tag name (DWYCO_TYPE_STRING, optional),
+// extra_arg = 1 (added), 0 (removed), or -1 (unknown).
 #define DWYCO_SE_MSG_TAG_CHANGE 37
 
 #define DWYCO_SE_GRP_STATUS_CHANGE 38
@@ -2384,6 +2408,7 @@ typedef DWYCO_LIST DWYCO_TOX_FRIENDS_MODEL;
 #define DWYCO_TF_NAME         "002"
 #define DWYCO_TF_STATUS       "003"
 #define DWYCO_TF_USER_STATUS  "004"
+#define DWYCO_TF_STATUS_MESSAGE "005"
 int DWYCOEXPORT dwyco_tox_get_friends_model(DWYCO_TOX_FRIENDS_MODEL *list_out);
 int DWYCOEXPORT dwyco_tox_set_user_status(const char *status);
 int DWYCOEXPORT dwyco_tox_get_user_status(char **out, int *len_out);

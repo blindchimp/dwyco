@@ -81,7 +81,7 @@ public slots:
     void msg_send_progress(QString mid, QString huid, QString msg, int percent);
     void msg_send_status(int cmd, QString huid, QString mid);
     void invalidate_mid(const QByteArray& mid, const QString& huid);
-    void invalidate_mid_or_reload(const QByteArray& mid, const QString& huid, const QString& tag = QString(), int added = -1);
+    void invalidate_mid_or_reload(const QString& mid, const QString& huid, const QString& tag = QString(), int added = -1);
 
     void reload_model(int force = 0);
     void reload_model2(const QString&);

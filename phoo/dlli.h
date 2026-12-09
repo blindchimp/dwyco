@@ -507,6 +507,9 @@ void DWYCOEXPORT dwyco_chat_send_data(const char *txt, int txt_len, int pic_type
 #define DWYCO_SE_MSG_DOWNLOAD_PROGRESS 35
 
 // incoming direct attachment transfer (not a server download)
+// args: uid = sender, name = sanitized display name (empty for
+// non-file/video/audio attachments), value = internal transfer id,
+// extra_arg = percent (-1 for failure).
 #define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_START 65
 #define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_STATUS 66
 #define DWYCO_SE_MSG_ATTACHMENT_RECEIVE_OK 67
@@ -518,15 +521,17 @@ void DWYCOEXPORT dwyco_chat_send_data(const char *txt, int txt_len, int pic_type
 
 // a uid-scoped or key-scoped tag changed during sync.
 // args: uid = representative binary uid (may be empty for non-uid keys such as
-// _tox_save/_tox_active), name = raw tag key (hex uid or hex pubkey),
-// val = tag name (DWYCO_TYPE_STRING), extra_arg = 1 (added) or 0 (removed).
+// _tox_save/_tox_active), name = tag key as ascii hex (hex uid or hex pubkey,
+// NOT raw bytes), val = tag name (DWYCO_TYPE_STRING),
+// extra_arg = 1 (added) or 0 (removed).
 #define DWYCO_SE_UID_TAG_CHANGE 70
 
 
 // you get this message to indicate a message has content that is now locally accessible
 #define DWYCO_SE_MSG_PULL_OK 36
 // args: uid = representative binary uid (may be empty if mid not in gi),
-// name = mid, val = tag name (DWYCO_TYPE_STRING, optional),
+// name = message id as ascii hex (same form the models report, NOT raw bytes),
+// val = tag name (DWYCO_TYPE_STRING, optional),
 // extra_arg = 1 (added), 0 (removed), or -1 (unknown).
 #define DWYCO_SE_MSG_TAG_CHANGE 37
 

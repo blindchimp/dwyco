@@ -668,7 +668,7 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
     case DWYCO_SE_MSG_TAG_CHANGE:
     {
         QString tag = QString::fromLatin1(str_data);
-        emit TheDwycoCore->msg_tag_change_global(namestr, huid, tag, extra_arg);
+        emit TheDwycoCore->msg_tag_change_global(QString::fromLatin1(namestr), huid, tag, extra_arg);
         if((tag.isEmpty() || tag == QLatin1String("_hid")) && !huid.isEmpty())
         {
             if(Conversation *c = TheConvListModel->getByUid(huid))
@@ -2334,7 +2334,7 @@ DwycoCore::init()
     connect(this, SIGNAL(msg_progress(QString,QString,QString,int)), mlm, SLOT(msg_send_progress(QString,QString,QString,int)));
     connect(this, SIGNAL(msg_send_status(int,QString,QString)), mlm, SLOT(msg_send_status(int,QString,QString)));
     connect(this, SIGNAL(msg_pull_ok(QByteArray,QString)), mlm, SLOT(invalidate_mid(QByteArray,QString)));
-    connect(this, SIGNAL(msg_tag_change_global(QByteArray,QString,QString,int)), mlm, SLOT(invalidate_mid_or_reload(QByteArray,QString,QString,int)));
+    connect(this, SIGNAL(msg_tag_change_global(QString,QString,QString,int)), mlm, SLOT(invalidate_mid_or_reload(QString,QString,QString,int)));
     connect(this, SIGNAL(client_nameChanged(QString)), this, SLOT(update_dwyco_client_name(QString)));
     connect(this, &DwycoCore::use_archivedChanged, reload_conv_list);
     connect(this, SIGNAL(sys_msg_idx_updated(QString)), this, SLOT(internal_cq_check(QString)));

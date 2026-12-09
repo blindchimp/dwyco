@@ -535,10 +535,12 @@ signals:
     void obliterate_error(const QString& msg);
 
     void name_to_uid_result(QString uid, QString handle);
-    // WARNING: DO NOT USE THESE QBYTEARRAY THINGS IN QML, they are not
-    // auto-converted to strings
+    // WARNING: msg_pull_ok's mid is a QByteArray, which QML receives as an
+    // ArrayBuffer rather than a string. Do not consume it from QML.
     void msg_pull_ok(const QByteArray& mid, const QString& huid);
-    void msg_tag_change_global(const QByteArray& mid, const QString& huid, const QString& tag, int added);
+    // mid is the ascii-hex message id (same form the models report), so it
+    // crosses to QML as a normal string.
+    void msg_tag_change_global(const QString& mid, const QString& huid, const QString& tag, int added);
 
     void join_result(QString gname, int result);
 
