@@ -1313,25 +1313,31 @@ tox_bridge_compare_saves()
     if(local_bytes.is_nil())
         return vcnil;
 
-    // the pubkey the tag row is filed under. the file peek is tried first
-    // because it works while signed out; it refuses a password protected
-    // save, so fall back to the running instance, which knows its own pubkey
-    // once we're signed in. (see tox_bridge_peek_pubkey_from_file for why the
-    // peek doesn't just use the remembered password.)
-    vc pk;
-    if(!tox_bridge_peek_pubkey_from_file(0, NULL, 0, pk) || pk.is_nil())
-        pk = tox_bridge_get_pubkey();
-    vc mid = pk.is_nil() ? vcnil : to_hex(pk);
-
     // the password we remember belongs to the identity on disk, so it is
-    // exactly what is needed to open both sides of this comparison. nil when
-    // signed out on an encrypted save, which is the one case we can't read.
+    // exactly what is needed to open both sides of this comparison. it
+    // survives signing out (only selecting/importing another identity clears
+    // it), so an encrypted save stays readable while tox is stopped.
     const uint8_t *pw = Active_password;
     int pw_len = Active_password_len;
 
     vc local_sum;
     int have_local = toxp_save_summary((const char *)local_bytes, (int)local_bytes.len(),
                                       pw, pw_len, local_sum);
+
+    // the pubkey the tag row is filed under. the file peek is tried first
+    // because it works while signed out; it refuses a password protected
+    // save, and the running instance has no pubkey once tox is stopped, so
+    // fall back to the pubkey from the summary we just decoded. without this
+    // an encrypted save that was unlocked and then signed out looked unshared
+    // even when the group still had a copy.
+    vc pk;
+    if(!tox_bridge_peek_pubkey_from_file(0, NULL, 0, pk) || pk.is_nil())
+        pk = tox_bridge_get_pubkey();
+    vc mid;
+    if(!pk.is_nil())
+        mid = to_hex(pk);
+    else if(have_local)
+        mid = sum_get(local_sum, "pubkey"); // already ascii hex
 
     vc shared_bytes;
     if(!mid.is_nil())
