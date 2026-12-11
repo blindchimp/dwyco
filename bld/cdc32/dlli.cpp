@@ -6799,11 +6799,39 @@ dwyco_get_group_status(DWYCO_LIST *list_out)
         vc gname = Current_alternate->alt_name();
         r[GS_GNAME] = gname;
         r[GS_VALID] = DH_alternate::has_private_key(gname);
+        vc gin = sql_run_sql("select count(*) from gi");
+        int global_n;
+        if(gin.is_nil())
+            global_n = 1;
+        else
+        {
+            global_n = int(gin[0][0]);
+        }
+
+        vc lin = sql_run_sql("select count(*) from msg_idx");
+        int local_n;
+        if(lin.is_nil())
+            local_n = 1;
+        else
+            local_n = int(lin[0][0]);
+
+        // this is needed because there are cases where our global index size will be less
+        // than our local index size. this happens when a new group member enters with a bunch
+        // of items that have tombstones already owned by the rest of the group. this causes
+        // a bunch of the new member's items to be deleted, and this will not be in gi, but will
+        // be in msg_idx until the deletes are fully processed.
+
+        if(global_n < local_n || global_n == 0)
+            r[GS_PERCENT_SYNCED] = 100;
+        else
+            r[GS_PERCENT_SYNCED] = (local_n * 100) / global_n;
+#if 0
         vc res = sql_run_sql("select (count(*) * 100) / (select count(*) from gi) from msg_idx");
         if(res.is_nil())
             r[GS_PERCENT_SYNCED] = 0;
         else
             r[GS_PERCENT_SYNCED] = res[0][0];
+#endif
         r[GS_IN_PROGRESS] = 0;
 
     }

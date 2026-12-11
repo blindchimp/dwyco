@@ -101,37 +101,35 @@ map_uid(const QByteArray& uid)
     return uid;
 }
 
-
-
-
-
-
-
-QByteArray
-time_till()
-{
-    int time_till_next = PIC_INTERVAL - (time(0) - Sent_age);
-    if(time_till_next < 0)
-        time_till_next = 0;
-    int hours_till = time_till_next / 3600;
-    int min_till = time_till_next - (hours_till * 3600);
-    min_till /= 60;
-    QString timestr = QString("Next pic in %1 hours %2 minutes").arg(hours_till).arg(min_till);
-    QByteArray ts = timestr.toLatin1();
-    return ts;
-}
-
-// Convert a set of UIDs to their group representative UID using the DLL mapping.
 QSet<QByteArray>
 map_uids(const QSet<QByteArray>& from)
 {
     QSet<QByteArray> to;
-    for (const QByteArray &uid : from)
+    QSetIterator<QByteArray> i(from);
+    while(i.hasNext())
+    {
+        QByteArray uid = i.next();
         to.insert(map_uid(uid));
+    }
     return to;
 }
 
-// Add all UIDs (including group members) that map to the given uid into the provided set.
+void
+remove_mapped_uids(const QByteArray& uid, QSet<QByteArray>& set)
+{
+    DWYCO_LIST ulist;
+    if(dwyco_map_uid_to_uids(uid.constData(), uid.length(), &ulist))
+    {
+        simple_scoped qulist(ulist);
+        int n = qulist.rows();
+        for(int i = 0; i < n; ++i)
+        {
+            set.remove(qulist.get<QByteArray>(i));
+        }
+    }
+
+}
+
 void
 add_mapped_uids(const QByteArray& uid, QSet<QByteArray>& set)
 {
@@ -164,6 +162,19 @@ group_in_set(const QByteArray& uid, const QSet<QByteArray>& set)
     return set.contains(uid);
 }
 
+QByteArray
+time_till()
+{
+    int time_till_next = PIC_INTERVAL - (time(0) - Sent_age);
+    if(time_till_next < 0)
+        time_till_next = 0;
+    int hours_till = time_till_next / 3600;
+    int min_till = time_till_next - (hours_till * 3600);
+    min_till /= 60;
+    QString timestr = QString("Next pic in %1 hours %2 minutes").arg(hours_till).arg(min_till);
+    QByteArray ts = timestr.toLatin1();
+    return ts;
+}
 
 void
 send_reply_to(const QByteArray& uid, const char *msg)
@@ -432,18 +443,9 @@ main(int argc, char *argv[])
                     send_reply_to(uid, "I'll send you random pics every day you visit Dwyco. To stop me, send me a zap containing the word \"stop\".");
                     if(!send_pic(uid))
                     {
-                        send_reply_to(uid, QByteArray("You are already subscribed. ") + ts);
+                        send_reply_to(uid, ts);
                     }
-                    else
-                    {
-                        Subscribers.insert(map_uid(uid));
-                        save_it(Subscribers, "subscribers.qds");
-                        send_reply_to(uid, "I'll send you random pics every day you visit Dwyco. To stop me, send me a zap containing the word \"stop\".");
-                        if(!send_pic(uid))
-                        {
-                            send_reply_to(uid, ts);
-                        }
-                    }
+                }
 
             }
             else if(txt.contains("stop"))
