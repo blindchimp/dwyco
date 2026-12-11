@@ -25,6 +25,7 @@
 #include <QDataStream>
 #include <QDebug>
 #include <QDir>
+#include <QStringList>
 #include <QVariant>
 #define HANDLE_MSG(m) processed_msg(m)
 
@@ -34,6 +35,19 @@ static const char *Botfiles;
 static SimpleSql *Iplog;
 static int Throttle = 3;
 static int Freebie_interval = 300;
+static bool Simulate = false;
+
+struct SimMsg
+{
+    QByteArray uid;
+    QByteArray creator_uid;
+    QByteArray mid;
+    QByteArray txt;
+    QByteArray fn;
+    int has_att;
+    int is_file;
+};
+static QList<SimMsg> SimQueue;
 
 // note: instead of using qt database stuff, we'll just the
 // internal database stuff in cdc32 since we are statically linking
@@ -248,6 +262,12 @@ time_till()
 int
 send_reply_to(const QByteArray& uid, QString msg)
 {
+    if(Simulate)
+    {
+        QByteArray lm = msg.toLatin1();
+        printf("SIM reply -> uid=%s: %s\n", uid.toHex().constData(), lm.constData());
+        return 1;
+    }
     int compid = dwyco_make_zap_composition(0);
     if(compid == 0)
         return 0;
@@ -450,35 +470,40 @@ do_rando(vc huid)
             bf += "/";
             bf += (const char *)fn;
             // see if there is an extension we can add to get a file type
-            DwString cmd("grep `file -b --mime-type %1` mime2extension.csv | sed 's/.*,//' >mumble");
-            cmd.arg(bf.constData());
             const char *poss_ext = 0;
             char a[500];
             memset(a, 0, sizeof(a));
-            if(system(cmd.c_str()) == 0)
+            if(!Simulate)
             {
-                FILE *f = fopen("mumble", "rb");
-                if(f)
+                DwString cmd("grep `file -b --mime-type %1` mime2extension.csv | sed 's/.*,//' >mumble");
+                cmd.arg(bf.constData());
+                if(system(cmd.c_str()) == 0)
                 {
-                    if(fgets(a, sizeof(a), f) != 0)
+                    FILE *f = fopen("mumble", "rb");
+                    if(f)
                     {
-                        int len = strlen(a);
-                        if(a[len - 1] == '\n')
-                            a[len - 1] = 0;
-                        if(a[0] != '.')
+                        if(fgets(a, sizeof(a), f) != 0)
                         {
-                            DwString foo(a);
-                            foo.insert(0, ".");
-                            strcpy(a, foo.c_str());
+                            int len = strlen(a);
+                            if(a[len - 1] == '\n')
+                                a[len - 1] = 0;
+                            if(a[0] != '.')
+                            {
+                                DwString foo(a);
+                                foo.insert(0, ".");
+                                strcpy(a, foo.c_str());
+                            }
+                            poss_ext = a;
                         }
-                        poss_ext = a;
+                        fclose(f);
                     }
-                    fclose(f);
                 }
             }
 
-            int compid = dwyco_make_zap_composition_raw(bf.constData(), poss_ext);
-            if(compid == 0)
+            int compid = 0;
+            if(!Simulate)
+                compid = dwyco_make_zap_composition_raw(bf.constData(), poss_ext);
+            if(!Simulate && compid == 0)
             {
                 D->sql_simple("delete from randos where filename = ?1",
                               fn);
@@ -491,6 +516,20 @@ do_rando(vc huid)
             }
             QByteArray uid = QByteArray::fromHex((const char *)huid);
             QByteArray str_to_send("Here is a rando");
+            if(Simulate)
+            {
+                printf("SIM rando -> huid=%s file=%s hash=%s hash2=%s from=%s\n",
+                       huid.is_nil() ? "" : (const char *)huid,
+                       fn.is_nil() ? "" : (const char *)fn,
+                       hash.is_nil() ? "" : (const char *)hash,
+                       hash2.is_nil() ? "" : (const char *)hash2,
+                       hcreator_uid.is_nil() ? "" : (const char *)hcreator_uid);
+            }
+            if(Simulate && !Iplog)
+                printf("SIM tag -> creator=%s {\"hash\":\"%s\",\"hash2\":\"%s\"}\n",
+                       hcreator_uid.is_nil() ? "" : (const char *)hcreator_uid,
+                       hash.is_nil() ? "" : (const char *)hash,
+                       hash2.is_nil() ? "" : (const char *)hash2);
             if(Iplog)
             {
                 vc res;
@@ -528,13 +567,18 @@ do_rando(vc huid)
                         tagstr += "\"";
                     }
                     tagstr += "}";
-                    int ccid = dwyco_make_zap_composition(0);
-                    if(ccid != 0)
+                    if(Simulate)
+                        printf("SIM tag -> creator=%s %s\n", hcreator_uid.is_nil() ? "" : (const char *)hcreator_uid, tagstr.constData());
+                    if(!Simulate)
                     {
-                        QByteArray creator_uid = QByteArray::fromHex((const char *)hcreator_uid);
-                        if(!dwyco_zap_send6(ccid, creator_uid.constData(), creator_uid.length(), tagstr.constData(), tagstr.length(), 1, 1, 0, 0, 0))
+                        int ccid = dwyco_make_zap_composition(0);
+                        if(ccid != 0)
                         {
-                            dwyco_delete_zap_composition(ccid);
+                            QByteArray creator_uid = QByteArray::fromHex((const char *)hcreator_uid);
+                            if(!dwyco_zap_send6(ccid, creator_uid.constData(), creator_uid.length(), tagstr.constData(), tagstr.length(), 1, 1, 0, 0, 0))
+                            {
+                                dwyco_delete_zap_composition(ccid);
+                            }
                         }
                     }
                 } catch (...) {
@@ -558,6 +602,8 @@ do_rando(vc huid)
                                   hash,
                                   hash2,
                                   res[0][0]);
+                    if(Simulate)
+                        printf("SIM db insert sent_geo to_uid=%s hash2=%s geo=%s\n", (const char *)huid, (const char *)hash2, (const char *)res[0][0]);
                 }
                 res = D->sql_simple("select lat, lon from recv_loc2 where hash2 = ?1 limit 1", hash2);
                 if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
@@ -579,18 +625,24 @@ do_rando(vc huid)
                                    hash2,
                                    res[0][0],
                                    res[0][1]);
+                    if(Simulate)
+                        printf("SIM db insert sent_geo2 to_uid=%s hash2=%s lat=%s lon=%s\n", (const char *)huid, (const char *)hash2, (const char *)res[0][0], (const char *)res[0][1]);
                 }
                 str_to_send += "}";
 
             }
 
-            if(!dwyco_zap_send5(compid, uid.constData(), uid.length(), str_to_send.constData(), str_to_send.length(), 0, 1, 0, 0))
+            if(Simulate)
+                printf("SIM send rando -> uid=%s text=%s\n", huid.is_nil() ? "" : (const char *)huid, str_to_send.constData());
+            else if(!dwyco_zap_send5(compid, uid.constData(), uid.length(), str_to_send.constData(), str_to_send.length(), 0, 1, 0, 0))
             {
                 dwyco_delete_zap_composition(compid);
                 throw -1;
             }
             D->sql_simple("insert into sent_to (to_uid, filename, mid, hash, hash2, time) select ?1, filename, mid, hash, hash2, strftime('%s', 'now') from randos where hash2 = ?2",
                           huid, hash2);
+            if(Simulate)
+                printf("SIM db insert sent_to to_uid=%s hash2=%s\n", (const char *)huid, (const char *)hash2);
         }
         D->commit_transaction();
     }
@@ -678,35 +730,40 @@ do_freebie(vc huid)
             bf += "/";
             bf += (const char *)fn;
             // see if there is an extension we can add to get a file type
-            DwString cmd("grep `file -b --mime-type %1` mime2extension.csv | sed 's/.*,//' >mumble");
-            cmd.arg(bf.constData());
             const char *poss_ext = 0;
             char a[500];
             memset(a, 0, sizeof(a));
-            if(system(cmd.c_str()) == 0)
+            if(!Simulate)
             {
-                FILE *f = fopen("mumble", "rb");
-                if(f)
+                DwString cmd("grep `file -b --mime-type %1` mime2extension.csv | sed 's/.*,//' >mumble");
+                cmd.arg(bf.constData());
+                if(system(cmd.c_str()) == 0)
                 {
-                    if(fgets(a, sizeof(a), f) != 0)
+                    FILE *f = fopen("mumble", "rb");
+                    if(f)
                     {
-                        int len = strlen(a);
-                        if(a[len - 1] == '\n')
-                            a[len - 1] = 0;
-                        if(a[0] != '.')
+                        if(fgets(a, sizeof(a), f) != 0)
                         {
-                            DwString foo(a);
-                            foo.insert(0, ".");
-                            strcpy(a, foo.c_str());
+                            int len = strlen(a);
+                            if(a[len - 1] == '\n')
+                                a[len - 1] = 0;
+                            if(a[0] != '.')
+                            {
+                                DwString foo(a);
+                                foo.insert(0, ".");
+                                strcpy(a, foo.c_str());
+                            }
+                            poss_ext = a;
                         }
-                        poss_ext = a;
+                        fclose(f);
                     }
-                    fclose(f);
                 }
             }
 
-            int compid = dwyco_make_zap_composition_raw(bf.constData(), poss_ext);
-            if(compid == 0)
+            int compid = 0;
+            if(!Simulate)
+                compid = dwyco_make_zap_composition_raw(bf.constData(), poss_ext);
+            if(!Simulate && compid == 0)
             {
                 D->sql_simple("delete from randos where filename = ?1",
                               fn);
@@ -719,6 +776,20 @@ do_freebie(vc huid)
             }
             QByteArray uid = QByteArray::fromHex((const char *)huid);
             QByteArray str_to_send("Here is a freebie");
+            if(Simulate)
+            {
+                printf("SIM freebie -> huid=%s file=%s hash=%s hash2=%s from=%s\n",
+                       huid.is_nil() ? "" : (const char *)huid,
+                       fn.is_nil() ? "" : (const char *)fn,
+                       hash.is_nil() ? "" : (const char *)hash,
+                       hash2.is_nil() ? "" : (const char *)hash2,
+                       hcreator_uid.is_nil() ? "" : (const char *)hcreator_uid);
+            }
+            if(Simulate && !Iplog)
+                printf("SIM tag -> creator=%s {\"hash\":\"%s\",\"hash2\":\"%s\"}\n",
+                       hcreator_uid.is_nil() ? "" : (const char *)hcreator_uid,
+                       hash.is_nil() ? "" : (const char *)hash,
+                       hash2.is_nil() ? "" : (const char *)hash2);
             if(Iplog)
             {
                 vc res;
@@ -756,13 +827,18 @@ do_freebie(vc huid)
                         tagstr += "\"";
                     }
                     tagstr += "}";
-                    int ccid = dwyco_make_zap_composition(0);
-                    if(ccid != 0)
+                    if(Simulate)
+                        printf("SIM tag -> creator=%s %s\n", hcreator_uid.is_nil() ? "" : (const char *)hcreator_uid, tagstr.constData());
+                    if(!Simulate)
                     {
-                        QByteArray creator_uid = QByteArray::fromHex((const char *)hcreator_uid);
-                        if(!dwyco_zap_send6(ccid, creator_uid.constData(), creator_uid.length(), tagstr.constData(), tagstr.length(), 1, 1, 0, 0, 0))
+                        int ccid = dwyco_make_zap_composition(0);
+                        if(ccid != 0)
                         {
-                            dwyco_delete_zap_composition(ccid);
+                            QByteArray creator_uid = QByteArray::fromHex((const char *)hcreator_uid);
+                            if(!dwyco_zap_send6(ccid, creator_uid.constData(), creator_uid.length(), tagstr.constData(), tagstr.length(), 1, 1, 0, 0, 0))
+                            {
+                                dwyco_delete_zap_composition(ccid);
+                            }
                         }
                     }
                 } catch (...) {
@@ -786,6 +862,8 @@ do_freebie(vc huid)
                                   hash,
                                   hash2,
                                   res[0][0]);
+                    if(Simulate)
+                        printf("SIM db insert sent_geo to_uid=%s hash2=%s geo=%s\n", (const char *)huid, (const char *)hash2, (const char *)res[0][0]);
                 }
                 res = D->sql_simple("select lat, lon from recv_loc2 where hash2 = ?1 limit 1", hash2);
                 if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
@@ -807,18 +885,24 @@ do_freebie(vc huid)
                                    hash2,
                                    res[0][0],
                                    res[0][1]);
+                    if(Simulate)
+                        printf("SIM db insert sent_geo2 to_uid=%s hash2=%s lat=%s lon=%s\n", (const char *)huid, (const char *)hash2, (const char *)res[0][0], (const char *)res[0][1]);
                 }
                 str_to_send += "}";
 
             }
 
-            if(!dwyco_zap_send5(compid, uid.constData(), uid.length(), str_to_send.constData(), str_to_send.length(), 0, 1, 0, 0))
+            if(Simulate)
+                printf("SIM send freebie -> uid=%s text=%s\n", huid.is_nil() ? "" : (const char *)huid, str_to_send.constData());
+            else if(!dwyco_zap_send5(compid, uid.constData(), uid.length(), str_to_send.constData(), str_to_send.length(), 0, 1, 0, 0))
             {
                 dwyco_delete_zap_composition(compid);
                 throw -1;
             }
             D->sql_simple("insert into sent_freebie (to_uid, filename, mid, hash, hash2, time) select ?1, filename, mid, hash, hash2, strftime('%s', 'now') from randos where hash2 = ?2",
                           huid, hash2);
+            if(Simulate)
+                printf("SIM db insert sent_freebie to_uid=%s hash2=%s\n", (const char *)huid, (const char *)hash2);
         }
         D->commit_transaction();
     }
@@ -1084,6 +1168,340 @@ update_hashes()
 
 }
 
+int
+next_inbound_msg(QByteArray& uid_out, QByteArray& txt, int& zap_viewer, QByteArray& mid, int& has_att, int& is_file, QByteArray& creator_uid, QByteArray& sim_fn)
+{
+    if(Simulate)
+    {
+        if(SimQueue.isEmpty())
+            return 0;
+        SimMsg m = SimQueue.takeFirst();
+        uid_out = m.uid;
+        txt = m.txt;
+        zap_viewer = 0;
+        mid = m.mid;
+        has_att = m.has_att;
+        is_file = m.is_file;
+        creator_uid = m.creator_uid;
+        sim_fn = m.fn;
+        return 1;
+    }
+    sim_fn.clear();
+    return dwyco_new_msg2(uid_out, txt, zap_viewer, mid, has_att, is_file, creator_uid);
+}
+
+void
+process_inbound_msg(const QByteArray& uid, const QByteArray& txt_in, const QByteArray& mid, int has_att, int is_file, const QByteArray& creator_uid, const QByteArray& sim_fn, int reviewer_only)
+{
+    QByteArray txt = txt_in.toLower();
+    QByteArray huid = uid.toHex();
+    auto handle = [](const QByteArray& m) { if(!Simulate) { QByteArray tmp(m); processed_msg(tmp); } };
+
+    if(reviewer_only)
+    {
+        vc res = D->sql_simple("select 1 from reviewers where uid = ?1", huid.constData());
+        if(res.num_elems() == 0)
+        {
+            if(!has_att && txt.contains("first"))
+            {
+                D->sql_simple("insert into grace(uid, time) values(?1, strftime('%s', 'now'))", huid.constData());
+                printf("SIM db insert grace uid=%s\n", huid.constData());
+                handle(mid);
+                return;
+            }
+            handle(mid);
+            if(!Simulate)
+                dwyco_delete_saved_message(uid.constData(), uid.length(), mid.constData());
+            return;
+        }
+    }
+    if(!has_att && txt.contains("yes"))
+    {
+        send_reply_to(uid, "Send me a zap with a pic... I'll send you a random pic in return. "
+                           "NOTE! I will forward the pic you send me anonymously to another "
+                           "random Dwyconian.");
+        handle(mid);
+        return;
+    }
+    if(!has_att && txt.contains("noseeder"))
+    {
+        send_reply_to(uid, "Ok, stop seeding.");
+        D->sql_simple("delete from seeder where uid = ?1", huid.constData());
+        handle(mid);
+        return;
+    }
+    if(!has_att && txt.contains("seeder"))
+    {
+        send_reply_to(uid, "Ok, I won't send you any messages.");
+        D->sql_simple("insert into seeder(uid) values(?1)", huid.constData());
+        handle(mid);
+        return;
+    }
+    if(!has_att)
+    {
+        send_reply_to(uid, "Your message needs more than just text... send a pic or video!"
+                           "NOTE! I will forward the pic you send me anonymously to another "
+                           "random Dwyconian.");
+        handle(mid);
+        return;
+    }
+    if(!Simulate)
+    {
+        int compid = dwyco_make_forward_zap_composition2(mid.constData(), 1);
+        int tmp = dwyco_flim(compid);
+        dwyco_delete_zap_composition(compid);
+        if(tmp)
+        {
+            send_reply_to(uid, "You sent me a message that is flagged as \"no forward\". The message was deleted, try again.");
+            handle(mid);
+            return;
+        }
+    }
+    QByteArray b;
+    QByteArray actual_b;
+    if(Simulate && !sim_fn.isEmpty())
+    {
+        b = sim_fn;
+    }
+    else
+    {
+        b = random_fn();
+        if(is_file)
+            b += ".fle";
+        else
+            b += ".dyc";
+        actual_b = Botfiles;
+        actual_b += "/";
+        actual_b += b;
+        dwyco_copy_out_file_zap2(mid.constData(), actual_b.constData());
+    }
+    QByteArray hash = Simulate ? QByteArray() : midhash1(mid);
+    if(hash.isEmpty())
+        hash = fnhash(b.constData());
+    QByteArray hash2 = Simulate ? QByteArray() : midhash2(mid);
+    if(hash2.isEmpty())
+        hash2 = fnhash2(b.constData());
+    if(hash2.isEmpty())
+    {
+        if(!Simulate && !actual_b.isEmpty())
+            unlink(actual_b.constData());
+        handle(mid);
+        return;
+    }
+    vc res = D->sql_simple("select 1 from randos where hash2 = ?1", vc(hash2.constData()));
+    if(res.num_elems() != 0)
+    {
+        if(!Simulate && !actual_b.isEmpty())
+            unlink(actual_b.constData());
+        send_reply_to(uid, "Sorry, already seen that one, please send some new content for me to use.");
+        printf("SIM duplicate ingest -> mid=%s hash2=%s (reply: already seen)\n", mid.constData(), hash2.constData());
+        handle(mid);
+        return;
+    }
+    QByteArray chuid = creator_uid.toHex();
+    QByteArray effective_uid = huid;
+    if(reviewer_only)
+        effective_uid = chuid;
+    D->start_transaction();
+    D->sql_simple("insert into randos (from_uid, filename, time, hash, hash2, mid) values(?1, ?2, strftime('%s', 'now'), ?3, ?4, ?5)",
+                  effective_uid.constData(),
+                  b.constData(),
+                  hash.constData(),
+                  hash2.constData(),
+                  mid.constData());
+    printf("SIM ingest -> mid=%s file=%s from=%s hash=%s hash2=%s\n",
+           mid.constData(), b.constData(), effective_uid.constData(), hash.constData(), hash2.constData());
+    if(Iplog)
+    {
+        vc res;
+        try {
+            res = Iplog->sql_simple("select geo, max(time) from iplog where id = ?1", effective_uid.constData());
+            if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
+            {
+                D->sql_simple("insert into recv_loc(from_uid, mid, hash, hash2, time, geo) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5)",
+                              effective_uid.constData(),
+                              mid.constData(),
+                              hash.constData(),
+                              hash2.constData(),
+                              res[0][0]);
+                printf("SIM db insert recv_loc from_uid=%s hash2=%s geo=%s\n", effective_uid.constData(), hash2.constData(), (const char *)res[0][0]);
+            }
+            res = Iplog->sql_simple("select lat, lon, max(time) from iplog2 where id = ?1", effective_uid.constData());
+            if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
+            {
+                D->sql_simple6("insert into recv_loc2(from_uid, mid, hash, hash2, time, lat, lon) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5, ?6)",
+                               effective_uid.constData(),
+                               mid.constData(),
+                               hash.constData(),
+                               hash2.constData(),
+                               res[0][0],
+                               res[0][1]);
+                printf("SIM db insert recv_loc2 from_uid=%s hash2=%s lat=%s lon=%s\n", effective_uid.constData(), hash2.constData(), (const char *)res[0][0], (const char *)res[0][1]);
+            }
+        } catch (...) {
+            res = vcnil;
+        }
+    }
+    res = D->sql_simple("select 1 from seeder,reviewers where seeder.uid = ?1 or reviewers.uid = ?1", huid.constData());
+    if(res.num_elems() > 0)
+    {
+        send_reply_to(uid, "Seeded msg");
+        D->sql_simple("insert into sent_to (to_uid, filename, mid, hash, hash2) select ?1, filename, mid, hash, hash2 from randos where hash2 = ?2",
+                      huid.constData(), hash2.constData());
+        printf("SIM db insert sent_to (seed) to_uid=%s hash2=%s\n", huid.constData(), hash2.constData());
+    }
+    else
+        send_reply_to(uid, "Thanks, got your message, I'll send you a random message soon!");
+    D->commit_transaction();
+    handle(mid);
+}
+
+void
+run_simulation()
+{
+    printf("=== SIM start (all DB changes will be rolled back) ===\n");
+    D->start_transaction();
+    static const char *sim_ips[] = {"203.0.113.11", "198.51.100.12", "192.0.2.13", "203.0.113.14"};
+    static const char *sim_geos[] = {"Denver,Colorado,USA", "Paris,Ile-de-France,France", "Tokyo,Tokyo,Japan", "Sydney,New South Wales,Australia"};
+    static const char *sim_lats[] = {"39.739200", "48.856600", "35.689500", "-33.868800"};
+    static const char *sim_lons[] = {"-104.990300", "2.352200", "139.691700", "151.209300"};
+    if(Iplog)
+        Iplog->start_transaction();
+    QSet<QByteArray> sim_hex;
+    QList<QByteArray> sim_uids;
+    for(int i = 0; i < 4; ++i)
+    {
+        QByteArray raw;
+        for(int j = 0; j < 10; ++j)
+            raw.append((char)(rand() & 0xff));
+        QByteArray hex = raw.toHex();
+        sim_uids.append(raw);
+        sim_hex.insert(hex);
+        D->sql_simple("insert or replace into logins(uid,wants_freebies,time) values(?1,?2,strftime('%s','now'))",
+                      hex.constData(), i % 2);
+        printf("SIM login uid=%s wants_freebies=%d\n", hex.constData(), i % 2);
+        if(Iplog)
+        {
+            Iplog->sql_simple("insert into iplog(ip,id,time,geo) values(?1,?2,strftime('%s','now'),?3)",
+                              sim_ips[i], hex.constData(), sim_geos[i]);
+            Iplog->sql_simple("insert into iplog2(ip,id,time,lat,lon) values(?1,?2,strftime('%s','now'),?3,?4)",
+                              sim_ips[i], hex.constData(), sim_lats[i], sim_lons[i]);
+            printf("SIM iplog uid=%s ip=%s geo=%s lat=%s lon=%s\n",
+                   hex.constData(), sim_ips[i], sim_geos[i], sim_lats[i], sim_lons[i]);
+        }
+    }
+    vc rev = D->sql_simple("select uid from reviewers limit 1");
+    QByteArray reviewer = rev.num_elems() > 0 ? QByteArray::fromHex((const char *)rev[0][0]) : QByteArray::fromHex("5a098f3df49015331d74");
+    QStringList all = QDir(Botfiles).entryList(QStringList("*.fle"), QDir::Files);
+    QList<QByteArray> fresh;
+    for(int i = 0; i < all.count() && fresh.count() < 4; ++i)
+    {
+        QByteArray fn = all.at(i).toLatin1();
+        QByteArray h2 = fnhash2(fn.constData());
+        if(h2.isEmpty())
+            continue;
+        vc ex = D->sql_simple("select 1 from randos where hash2 = ?1", h2.constData());
+        if(ex.num_elems() != 0)
+            continue;
+        fresh.append(fn);
+    }
+    int n = 0;
+    for(int i = 0; i < fresh.count(); ++i)
+    {
+        QByteArray fn = fresh.at(i);
+        QByteArray h1 = fnhash(fn.constData());
+        QByteArray h2 = fnhash2(fn.constData());
+        SimMsg m;
+        m.uid = reviewer;
+        m.creator_uid = sim_uids.at(i % sim_uids.count());
+        m.mid = QByteArray("sim-fresh-") + QByteArray::number(++n);
+        m.txt = QByteArray("{\"hash\":\"") + h1 + "\",\"hash2\":\"" + h2 + "\",\"review\":\"nope\"}";
+        m.fn = fn;
+        m.has_att = 1;
+        m.is_file = 1;
+        SimQueue.append(m);
+        printf("SIM queued fresh reviewer pic mid=%s file=%s\n", m.mid.constData(), fn.constData());
+    }
+    vc dups = D->sql_simple("select filename from randos where filename is not null order by random()");
+    for(int i = 0; i < dups.num_elems(); ++i)
+    {
+        QByteArray fn((const char *)dups[i][0]);
+        if(!QFile::exists(QByteArray(Botfiles) + "/" + fn))
+            continue;
+        SimMsg m;
+        m.uid = reviewer;
+        m.creator_uid = sim_uids.at(0);
+        m.mid = QByteArray("sim-dup-") + QByteArray::number(++n);
+        m.txt = "{\"hash\":\"\",\"hash2\":\"\",\"review\":\"nope\"}";
+        m.fn = fn;
+        m.has_att = 1;
+        m.is_file = 1;
+        SimQueue.append(m);
+        printf("SIM queued duplicate reviewer pic mid=%s file=%s\n", m.mid.constData(), fn.constData());
+        break;
+    }
+    const char *texts[] = {"yes", "seeder", "noseeder"};
+    for(int i = 0; i < 3; ++i)
+    {
+        SimMsg m;
+        m.uid = reviewer;
+        m.creator_uid = sim_uids.at(0);
+        m.mid = QByteArray("sim-text-") + QByteArray::number(++n);
+        m.txt = texts[i];
+        m.has_att = 0;
+        m.is_file = 0;
+        SimQueue.append(m);
+    }
+    QByteArray other;
+    for(int j = 0; j < 10; ++j)
+        other.append((char)(rand() & 0xff));
+    SimMsg m;
+    m.uid = other;
+    m.creator_uid = other;
+    m.mid = QByteArray("sim-text-") + QByteArray::number(++n);
+    m.txt = "first";
+    m.has_att = 0;
+    m.is_file = 0;
+    SimQueue.append(m);
+
+    QByteArray uid, txt, mid, creator_uid, sim_fn;
+    int dummy = 0, has_att = 0, is_file = 0;
+    while(next_inbound_msg(uid, txt, dummy, mid, has_att, is_file, creator_uid, sim_fn))
+    {
+        printf("SIM inbound mid=%s from=%s has_att=%d txt=%s\n",
+               mid.constData(), uid.toHex().constData(), has_att, txt.constData());
+        process_inbound_msg(uid, txt, mid, has_att, is_file, creator_uid, sim_fn, 1);
+    }
+    vc due1 = uid_due_randos();
+    printf("SIM due randos total=%d\n", due1.num_elems());
+    int sent = 0;
+    for(int i = 0; i < due1.num_elems() && sent < 3; ++i)
+    {
+        QByteArray hex((const char *)due1[i][0]);
+        if(!sim_hex.contains(hex))
+            continue;
+        printf("SIM do_rando for uid=%s (action below)\n", hex.constData());
+        do_rando(due1[i][0]);
+        ++sent;
+    }
+    vc due2 = uid_due_freebie();
+    printf("SIM due freebies total=%d\n", due2.num_elems());
+    sent = 0;
+    for(int i = 0; i < due2.num_elems() && sent < 3; ++i)
+    {
+        QByteArray hex((const char *)due2[i][0]);
+        if(!sim_hex.contains(hex))
+            continue;
+        printf("SIM do_freebie for uid=%s (action below)\n", hex.constData());
+        do_freebie(due2[i][0]);
+        ++sent;
+    }
+    if(Iplog)
+        Iplog->rollback_transaction();
+    D->rollback_transaction();
+    printf("=== SIM done; DB changes rolled back ===\n");
+}
+
 // invoke with
 // randobot <name> <desc> <dir-to-save-pics> <ip-log-db> <pics-per-hour-throttle> <free-pic-interval-secs>
 int
@@ -1136,6 +1554,8 @@ main(int argc, char *argv[])
     {
         Freebie_interval = atoi(argv[6]);
     }
+    if(argc >= 8 && strcmp(argv[7], "sim") == 0)
+        Simulate = true;
 
 
     dwyco_set_login_result_callback(dwyco_db_login_result);
@@ -1176,6 +1596,14 @@ main(int argc, char *argv[])
     if(Reviewer_only)
     {
         update_hashes();
+    }
+    if(Simulate)
+    {
+        run_simulation();
+        dwyco_power_clean_safe();
+        dwyco_empty_trash();
+        dwyco_exit();
+        exit(0);
     }
     time_t last_db_check = time(0);
 
@@ -1219,180 +1647,10 @@ main(int argc, char *argv[])
         int has_att;
         int is_file = 0;
         QByteArray creator_uid;
+        QByteArray sim_fn;
 
-        if(dwyco_new_msg2(uid, txt, dummy, mid, has_att, is_file, creator_uid))
-        {
-            txt = txt.toLower();
-            QByteArray huid = uid.toHex();
-
-            if(Reviewer_only)
-            {
-                 vc res = D->sql_simple("select 1 from reviewers where uid = ?1", huid.constData());
-                 if(res.num_elems() == 0)
-                 {
-                     if(!has_att && txt.contains("first"))
-                     {
-                         // this is a hack to allow a user to get a "grace period" when initially
-                         // running the app. since we manually review stuff coming in, there can be
-                         // a delay if there are no reviewers awake to approve someone's initial message.
-                         // so it looks like the app is doing nothing at first.
-                         //
-                         // this makes it so we don't need to review their
-                         // initial picture, they can just get one if this is the first pic they have sent.
-                         // there are all sorts of problems with this, but for now livable, and easy enough to
-                         // turn off if there is a problem
-                         D->sql_simple("insert into grace(uid, time) values(?1, strftime('%s', 'now'))", huid.constData());
-                         HANDLE_MSG(mid);
-                         continue;
-                     }
-                     processed_msg(mid);
-                     dwyco_delete_saved_message(uid.constData(), uid.length(), mid.constData());
-                     continue;
-                 }
-            }
-            if(!has_att && txt.contains("yes"))
-            {
-                send_reply_to(uid, "Send me a zap with a pic... I'll send you a random pic in return. "
-                                   "NOTE! I will forward the pic you send me anonymously to another "
-                                   "random Dwyconian.");
-                HANDLE_MSG(mid);
-                continue;
-            }
-
-            if(!has_att && txt.contains("noseeder"))
-            {
-                send_reply_to(uid, "Ok, stop seeding.");
-                D->sql_simple("delete from seeder where uid = ?1", huid.constData());
-                HANDLE_MSG(mid);
-                continue;
-            }
-            if(!has_att && txt.contains("seeder"))
-            {
-                send_reply_to(uid, "Ok, I won't send you any messages.");
-                D->sql_simple("insert into seeder(uid) values(?1)", huid.constData());
-                HANDLE_MSG(mid);
-                continue;
-            }
-
-
-            if(!has_att)
-            {
-                send_reply_to(uid, "Your message needs more than just text... send a pic or video!"
-                                   "NOTE! I will forward the pic you send me anonymously to another "
-                                   "random Dwyconian.");
-                HANDLE_MSG(mid);
-                continue;
-            }
-            int compid = dwyco_make_forward_zap_composition2(mid.constData(), 1);
-            int tmp = dwyco_flim(compid);
-            dwyco_delete_zap_composition(compid);
-            if(tmp)
-            {
-                send_reply_to(uid, "You sent me a message that is flagged as \"no forward\". The message was deleted, try again.");
-                HANDLE_MSG(mid);
-
-                continue;
-            }
-
-            // save the incoming rando, copy the attachment out
-            QByteArray b = random_fn();
-            if(is_file)
-                b += ".fle";
-            else
-                b += ".dyc";
-            QByteArray actual_b(Botfiles);
-            actual_b += "/";
-            actual_b += b;
-            dwyco_copy_out_file_zap2(mid.constData(), actual_b.constData());
-
-            // v1 hash (first 4k SHA1) is kept for backwards compatibility with
-            // old clients; v2 hash (size + strided sample windows SHA256) is
-            // used for dedup and all internal joins.
-            QByteArray hash = midhash1(mid);
-            if(hash.isEmpty())
-                hash = fnhash(b.constData());
-            QByteArray hash2 = midhash2(mid);
-            if(hash2.isEmpty())
-                hash2 = fnhash2(b.constData());
-            if(hash2.isEmpty())
-            {
-                unlink(actual_b.constData());
-                HANDLE_MSG(mid);
-                continue;
-            }
-
-            vc res = D->sql_simple("select 1 from randos where hash2 = ?1", vc(hash2.constData()));
-            if(res.num_elems() != 0)
-            {
-                unlink(actual_b.constData());
-                send_reply_to(uid, "Sorry, already seen that one, please send some new content for me to use.");
-                HANDLE_MSG(mid);
-                continue;
-            }
-
-            QByteArray chuid = creator_uid.toHex();
-            QByteArray effective_uid = huid;
-            if(Reviewer_only)
-            {
-                effective_uid = chuid;
-            }
-            D->start_transaction();
-            D->sql_simple("insert into randos (from_uid, filename, time, hash, hash2, mid) values(?1, ?2, strftime('%s', 'now'), ?3, ?4, ?5)",
-                          effective_uid.constData(),
-                          b.constData(),
-                          hash.constData(),
-                          hash2.constData(),
-                          mid.constData());
-            if(Iplog)
-            {
-                // see if we can find an estimated location for the effective uid and record that
-                vc res;
-                try {
-                    res = Iplog->sql_simple("select geo, max(time) from iplog where id = ?1", effective_uid.constData());
-                    if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
-                    {
-                        D->sql_simple("insert into recv_loc(from_uid, mid, hash, hash2, time, geo) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5)",
-                                      effective_uid.constData(),
-                                      mid.constData(),
-                                      hash.constData(),
-                                      hash2.constData(),
-                                      res[0][0]);
-                    }
-                    res = Iplog->sql_simple("select lat, lon, max(time) from iplog2 where id = ?1", effective_uid.constData());
-                    if(res.num_elems() == 1 && res[0][0].type() == VC_STRING && res[0][0].len() > 0)
-                    {
-                        D->sql_simple6("insert into recv_loc2(from_uid, mid, hash, hash2, time, lat, lon) values(?1, ?2, ?3, ?4, strftime('%s', 'now'), ?5, ?6)",
-                                       effective_uid.constData(),
-                                       mid.constData(),
-                                       hash.constData(),
-                                       hash2.constData(),
-                                       res[0][0],
-                                       res[0][1]);
-                    }
-                } catch (...) {
-                    res = vcnil;
-
-                }
-            }
-
-            // reviewers are treated as seeders, but not the other way around
-            res = D->sql_simple("select 1 from seeder,reviewers where seeder.uid = ?1 or reviewers.uid = ?1", huid.constData());
-
-            if(res.num_elems() > 0)
-            {
-                send_reply_to(uid, "Seeded msg");
-                // when you seed, we just pretend the message was sent right back to you,
-                // so it doesn't look like you need more randos sent to you.
-                D->sql_simple("insert into sent_to (to_uid, filename, mid, hash, hash2) select ?1, filename, mid, hash, hash2 from randos where hash2 = ?2",
-                              huid.constData(), hash2.constData());
-            }
-            else
-                send_reply_to(uid, "Thanks, got your message, I'll send you a random message soon!");
-            D->commit_transaction();
-
-           HANDLE_MSG(mid);
-
-        }
+        if(next_inbound_msg(uid, txt, dummy, mid, has_att, is_file, creator_uid, sim_fn))
+            process_inbound_msg(uid, txt, mid, has_att, is_file, creator_uid, sim_fn, Reviewer_only);
         {
         vc res = D->sql_simple("select flag from state_change");
         if((int)res[0][0] == 0 && time(0) - last_db_check < 60)
