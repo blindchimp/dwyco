@@ -34,6 +34,10 @@ Page {
     // phone layout. a narrow desktop window takes the same path as a phone.
     readonly property bool compact: width < 600
 
+    // the app-wide secondary_text is tuned for white surfaces. on the amber
+    // page it lands just under 4.5:1, so use a slightly darker warm grey here.
+    readonly property color muted_text: "#5f5a4e"
+
     // while a modal dialog is up, the page underneath must not react to a
     // drag that starts on the dialog (android otherwise still flicks it).
     readonly property bool dialog_open:
@@ -503,7 +507,7 @@ function doUnshare(row) {
 
         ColumnLayout {
             width: acct_scroll.availableWidth
-            spacing: mm(1)
+            spacing: mm(2)
 
             // ---- transient result / error banner ----
 
@@ -527,25 +531,20 @@ function doUnshare(row) {
                 }
             }
 
-            // ---- 1. the tox save being used right now ----
+            // ---- the save being used right now ----
 
             Label {
-                text: "THE TOX SAVE BEING USED NOW"
-                font.pixelSize: dp(10)
+                text: "Save in use"
+                font.pixelSize: dp(13)
                 font.bold: true
-                font.letterSpacing: dp(1)
-                color: amber_dark
+                color: primary_text
                 Layout.topMargin: mm(1)
             }
 
             Pane {
                 Layout.fillWidth: true
-                padding: mm(2)
-                background: Rectangle {
-                    color: "white"
-                    radius: mm(1.5)
-                    border.color: "#ecd9a0"
-                }
+                padding: 0
+                background: Item {}
 
                 ColumnLayout {
                     width: parent.width
@@ -596,7 +595,7 @@ function doUnshare(row) {
                                 visible: tox_state.state === "empty"
                                 text: "This device has no Tox save yet."
                                 font.pixelSize: dp(11)
-                                color: secondary_text
+                                color: muted_text
                                 wrapMode: Text.WordWrap
                             }
 
@@ -608,39 +607,31 @@ function doUnshare(row) {
                                       : tox_state.displayId
                                 font.family: "monospace"
                                 font.pixelSize: dp(11)
-                                color: secondary_text
+                                color: muted_text
                                 wrapMode: Text.WrapAnywhere
                             }
                         }
                     }
 
-                    ResponsiveRow {
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: mm(1)
+
                         Rectangle {
                             visible: tox_state.state !== "empty"
-                            width: statusPill.implicitWidth + mm(2)
-                            height: mm(5)
-                            radius: height / 2
+                            Layout.preferredWidth: dp(10)
+                            Layout.preferredHeight: dp(10)
+                            radius: width / 2
                             color: tox_state.dotColor
+                        }
 
-                            RowLayout {
-                                id: statusPill
-                                anchors.centerIn: parent
-                                spacing: mm(1)
-
-                                Rectangle {
-                                    Layout.preferredWidth: mm(1.75)
-                                    Layout.preferredHeight: mm(1.75)
-                                    radius: width / 2
-                                    color: "white"
-                                }
-
-                                Label {
-                                    text: tox_state.statusText
-                                    color: "white"
-                                    font.bold: true
-                                    font.pixelSize: dp(11)
-                                }
-                            }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: tox_state.state !== "empty"
+                            text: tox_state.statusText
+                            font.bold: true
+                            font.pixelSize: dp(12)
+                            color: primary_text
                         }
 
                         RowLayout {
@@ -656,13 +647,14 @@ function doUnshare(row) {
                             Label {
                                 text: "Password protected"
                                 font.pixelSize: dp(10)
-                                color: secondary_text
+                                color: muted_text
                             }
                         }
+                    }
 
+                    ResponsiveRow {
                         Button {
-                            text: "Copy"
-                            flat: true
+                            text: "Copy Tox ID"
                             visible: tox_state.state !== "empty"
                             onClicked: core.copy_to_clipboard(
                                           core.tox_self_address.length > 0
@@ -723,7 +715,7 @@ function doUnshare(row) {
                             Layout.leftMargin: mm(2.5)
                             text: tox_state.diffSummary()
                             font.pixelSize: dp(10)
-                            color: secondary_text
+                            color: muted_text
                             wrapMode: Text.WordWrap
                         }
 
@@ -741,7 +733,7 @@ function doUnshare(row) {
                                 Layout.leftMargin: mm(2.5)
                                 text: "• " + tox_state.diffLine(modelData)
                                 font.pixelSize: dp(10)
-                                color: secondary_text
+                                color: muted_text
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -752,7 +744,7 @@ function doUnshare(row) {
                             Layout.leftMargin: mm(2.5)
                             text: tox_state.diffOverflow
                             font.pixelSize: dp(10)
-                            color: secondary_text
+                            color: muted_text
                             wrapMode: Text.WordWrap
                         }
 
@@ -761,7 +753,7 @@ function doUnshare(row) {
                             Layout.leftMargin: mm(2.5)
                             text: tox_state.diffDetail(tox_state.diffState)
                             font.pixelSize: dp(10)
-                            color: secondary_text
+                            color: muted_text
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -775,7 +767,7 @@ function doUnshare(row) {
                         Label {
                             text: "Enter the password to sign in to this save."
                             font.pixelSize: dp(11)
-                            color: secondary_text
+                            color: muted_text
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -801,10 +793,10 @@ function doUnshare(row) {
                 }
             }
 
-            // ---- 2. the ways to switch ----
+            // ---- the ways to switch ----
 
             Label {
-                text: "To use another tox-id, you can…"
+                text: "Use another tox-id"
                 font.bold: true
                 font.pixelSize: dp(13)
                 color: primary_text
@@ -816,12 +808,8 @@ function doUnshare(row) {
             // page stays short on a phone and still reads like settings.
             Pane {
                 Layout.fillWidth: true
-                padding: mm(1)
-                background: Rectangle {
-                    color: "white"
-                    radius: mm(1)
-                    border.color: "#e6ddc6"
-                }
+                padding: 0
+                background: Item {}
 
                 ColumnLayout {
                     width: parent.width
@@ -848,7 +836,7 @@ function doUnshare(row) {
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 1
-                        color: "#eee6d2"
+                        color: "#d9cfb6"
                     }
 
                     ItemDelegate {
@@ -901,7 +889,7 @@ function doUnshare(row) {
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 1
-                        color: "#eee6d2"
+                        color: "#d9cfb6"
                     }
 
                     ItemDelegate {
@@ -922,10 +910,10 @@ function doUnshare(row) {
                 }
             }
 
-            // ---- 3. shared tox-ids (from the group tag payload) ----
+            // ---- shared tox-ids (from the group tag payload) ----
 
             Label {
-                text: "…or… import one of your shared tox-id"
+                text: "Shared tox-ids"
                 font.bold: true
                 font.pixelSize: dp(13)
                 color: primary_text
@@ -934,16 +922,12 @@ function doUnshare(row) {
 
             Pane {
                 Layout.fillWidth: true
-                padding: mm(1.5)
-                background: Rectangle {
-                    color: "white"
-                    radius: mm(1)
-                    border.color: "#e6ddc6"
-                }
+                padding: 0
+                background: Item {}
 
                 ColumnLayout {
                     width: parent.width
-                    spacing: mm(1)
+                    spacing: 0
 
                     // a short list, so it lives in the page's one scroll
                     // surface instead of being a nested flickable.
@@ -954,10 +938,7 @@ function doUnshare(row) {
                             id: sharedRow
                             Layout.fillWidth: true
                             implicitHeight: sharedRowCol.implicitHeight + mm(2)
-                            radius: mm(1)
-                            color: "#faf8f1"
-                            border.color: "#e9e3d1"
-                            border.width: 1
+                            color: "transparent"
 
                             ColumnLayout {
                                 id: sharedRowCol
@@ -1006,7 +987,7 @@ function doUnshare(row) {
                                             Layout.fillWidth: true
                                             text: tox_acct.rowSubLabel(modelData)
                                             font.pixelSize: dp(10)
-                                            color: secondary_text
+                                            color: muted_text
                                             elide: Text.ElideRight
                                         }
                                     }
@@ -1031,39 +1012,32 @@ function doUnshare(row) {
                                 ResponsiveRow {
                                     visible: modelData.is_current === true
 
-                                    Rectangle {
+                                    Text {
                                         visible: modelData.is_current === true
-                                        width: thisBadge.implicitWidth + mm(1.5)
-                                        height: mm(4.5)
-                                        radius: mm(2.25)
-                                        color: "#e6f0e6"
-
-                                        Text {
-                                            id: thisBadge
-                                            anchors.centerIn: parent
-                                            text: "this device"
-                                            color: "#2a6"
-                                            font.pixelSize: dp(10)
-                                        }
+                                        text: "This device"
+                                        color: "#2a6"
+                                        font.pixelSize: dp(10)
+                                        font.bold: true
                                     }
 
-                                    Rectangle {
+                                    Text {
                                         visible: modelData.is_current === true
                                                  && tox_state.diffState === tox_state.diffDifferent
-                                        width: diffBadge.implicitWidth + mm(1.5)
-                                        height: mm(4.5)
-                                        radius: mm(2.25)
-                                        color: "#fdf0dc"
-
-                                        Text {
-                                            id: diffBadge
-                                            anchors.centerIn: parent
-                                            text: "differs from this device"
-                                            color: "#a60"
-                                            font.pixelSize: dp(10)
-                                        }
+                                        text: "Differs from this device"
+                                        color: "#a60"
+                                        font.pixelSize: dp(10)
+                                        font.bold: true
                                     }
                                 }
+                            }
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: "#d9cfb6"
+                                visible: index < tox_acct.sharedSaves.length - 1
                             }
 
                             Menu {
@@ -1084,11 +1058,12 @@ function doUnshare(row) {
 
                     Label {
                         visible: tox_acct.sharedSaves.length === 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: mm(1)
                         text: "Nothing here yet. Share a tox-id with your devices and "
                               + "it shows up here on this device."
                         wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                        color: secondary_text
+                        color: muted_text
                         font.pixelSize: dp(11)
                     }
 
@@ -1102,7 +1077,7 @@ function doUnshare(row) {
                         text: tox_state.copyDirectionNote()
                         wrapMode: Text.WordWrap
                         font.pixelSize: dp(10)
-                        color: secondary_text
+                        color: muted_text
                     }
                 }
             }
@@ -1126,7 +1101,7 @@ function doUnshare(row) {
                           + "only — your messages, contacts and Dwyco account are not "
                           + "affected, and a copy is saved to disk first."
                     wrapMode: Text.WordWrap
-                    color: secondary_text
+                    color: muted_text
                     font.pixelSize: dp(10)
                 }
             }
@@ -1630,7 +1605,7 @@ function doUnshare(row) {
                       : ""
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                color: amber_dark
+                color: "#a60"
             }
 
             Label {
