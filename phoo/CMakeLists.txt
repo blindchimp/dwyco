@@ -360,7 +360,7 @@ target_link_libraries(phoo
 if(DWYCO_TOXCORE)
 target_link_libraries(phoo
     PRIVATE
-   /home/dwight/git/c-toxcore/build/libtoxcore.a
+   /home/dwight/git/build-toxcore/libtoxcore.a
    -lsodium
 )
 endif()
