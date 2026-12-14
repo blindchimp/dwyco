@@ -519,20 +519,15 @@ void DWYCOEXPORT dwyco_chat_send_data(const char *txt, int txt_len, int pic_type
 // args: uid = friend pseudo uid, name = new status message.
 #define DWYCO_SE_TOX_FRIEND_STATUS_MESSAGE 69
 
-// a uid-scoped or key-scoped tag changed during sync.
-// args: uid = representative binary uid (may be empty for non-uid keys such as
-// _tox_save/_tox_active), name = tag key as ascii hex (hex uid or hex pubkey,
-// NOT raw bytes), val = tag name (DWYCO_TYPE_STRING),
-// extra_arg = 1 (added) or 0 (removed).
-#define DWYCO_SE_UID_TAG_CHANGE 70
-
-
 // you get this message to indicate a message has content that is now locally accessible
 #define DWYCO_SE_MSG_PULL_OK 36
-// args: uid = representative binary uid (may be empty if mid not in gi),
-// name = message id as ascii hex (same form the models report, NOT raw bytes),
-// val = tag name (DWYCO_TYPE_STRING, optional),
-// extra_arg = 1 (added), 0 (removed), or -1 (unknown).
+// a synced tag was added or removed. this is the single tag-delta event for
+// both uid/key-scoped and mid-scoped tags.
+// args: uid = representative binary uid (may be empty when the key is a
+// pubkey or a mid that is no longer in gi), name = tag key as ascii hex
+// (hex uid, hex pubkey, or hex message id, NOT raw bytes),
+// val = tag name (DWYCO_TYPE_STRING),
+// extra_arg = 1 (added) or 0 (removed).
 #define DWYCO_SE_MSG_TAG_CHANGE 37
 
 #define DWYCO_SE_GRP_STATUS_CHANGE 38

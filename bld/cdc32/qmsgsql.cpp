@@ -1093,39 +1093,6 @@ tag_requires_payload(const vc& tag)
     return tag == tox_save || tag == tox_active || tag == tox_friend || tag == tox_mid;
 }
 
-static
-bool
-is_uid_tag(const vc& tag)
-{
-    static const vc t_ignore("_ignore");
-    static const vc t_pal("_pal");
-    static const vc t_leader("_leader");
-    static const vc t_tox("_tox");
-    static const vc t_tox_friend("_tox_friend");
-    return tag == t_ignore || tag == t_pal || tag == t_leader ||
-           tag == t_tox || tag == t_tox_friend;
-}
-
-static
-bool
-is_tox_key_tag(const vc& tag)
-{
-    static const vc t_tox_save("_tox_save");
-    static const vc t_tox_active("_tox_active");
-    return tag == t_tox_save || tag == t_tox_active;
-}
-
-static
-bool
-is_mid_tag(const vc& tag)
-{
-    static const vc t_fav("_fav");
-    static const vc t_hid("_hid");
-    static const vc t_trash("_trash");
-    static const vc t_tox_mid("_tox_mid");
-    return tag == t_fav || tag == t_hid || tag == t_trash || tag == t_tox_mid;
-}
-
 int
 import_remote_mi(const vc& remote_uid)
 {
@@ -1468,7 +1435,6 @@ import_remote_tupdate(const vc& remote_uid, const vc& vals)
         static const vc op_d("d");
         static const vc ign("_ignore");
         static const vc pal("_pal");
-        static const vc trash("_trash");
         static const vc tox_friend("_tox_friend");
 
         bool reload_ignore = false;
@@ -1477,7 +1443,6 @@ import_remote_tupdate(const vc& remote_uid, const vc& vals)
         int emit_added = -1;
         vc emit_mid;
         vc emit_tag;
-        vc emit_uid;
 
         if(op == op_a)
         {
@@ -1533,8 +1498,6 @@ import_remote_tupdate(const vc& remote_uid, const vc& vals)
                 emit_added = 1;
                 emit_mid = mid;
                 emit_tag = tag;
-                if(is_mid_tag(tag))
-                    emit_uid = sql_get_uid_from_mid(mid);
                 if(tag == ign)
                     reload_ignore = true;
                 else if(tag == pal)
@@ -1610,8 +1573,6 @@ import_remote_tupdate(const vc& remote_uid, const vc& vals)
                 emit_added = 0;
                 emit_mid = mid;
                 emit_tag = tag;
-                if(is_mid_tag(tag))
-                    emit_uid = sql_get_uid_from_mid(mid);
                 if(tag == ign)
                     reload_ignore = true;
                 else if(tag == pal)
@@ -1637,21 +1598,20 @@ import_remote_tupdate(const vc& remote_uid, const vc& vals)
 
         if(emit_event)
         {
-            if(is_uid_tag(emit_tag))
-            {
-                se_emit_uid_tag_change(from_hex(emit_mid), emit_mid, emit_tag, emit_added);
-            }
-            else if(is_tox_key_tag(emit_tag))
-            {
-                se_emit_uid_tag_change(vcnil, emit_mid, emit_tag, emit_added);
-            }
-            else if(is_mid_tag(emit_tag))
-            {
-                if(!emit_uid.is_nil())
-                    se_emit_msg_tag_change(emit_mid, from_hex(emit_uid), emit_tag, emit_added);
-                else if(emit_tag == trash)
-                    se_emit_msg_tag_change(emit_mid, vcnil, emit_tag, emit_added);
-            }
+            // the only thing the sync layer needs to know is whether the key
+            // is a hex uid (the tags in static_uid_tags) or a message id /
+            // pubkey. every other tag distinction is a client concern.
+            vc uid;
+            const vc uid_key = sql_simple(
+                "select 1 from static_uid_tags where tag = ?1 limit 1", emit_tag);
+            if(uid_key.num_elems() > 0)
+                uid = from_hex(emit_mid);
+            else
+                uid = sql_get_uid_from_mid(emit_mid); // nil for pubkeys, and for
+                                                      // mids that are no longer
+                                                      // in gi (eg. unfetched
+                                                      // trashed messages)
+            se_emit_tag_change(emit_mid, uid, emit_tag, emit_added);
         }
     }
     catch(...)

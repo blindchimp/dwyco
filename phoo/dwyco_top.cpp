@@ -668,6 +668,7 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
     case DWYCO_SE_MSG_TAG_CHANGE:
     {
         QString tag = QString::fromLatin1(str_data);
+        bool added = (extra_arg != 0);
         emit TheDwycoCore->msg_tag_change_global(QString::fromLatin1(namestr), huid, tag, extra_arg);
         if((tag.isEmpty() || tag == QLatin1String("_hid")) && !huid.isEmpty())
         {
@@ -679,18 +680,16 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
                     c->update_has_hidden(dwyco_uid_has_tag(suid.constData(), suid.length(), "_hid"));
             }
         }
-        break;
-    }
-
-    case DWYCO_SE_UID_TAG_CHANGE:
-    {
         // any uid-scoped tag can affect the tox identity list: _tox_save and
         // _tox_active change its membership/claim, while _tox/_tox_friend
-        // change the names it shows. the old generic uid-tag event covered all
-        // of them; keep that behavior. schedule_tox_saves_changed() coalesces.
-        TheDwycoCore->schedule_tox_saves_changed();
-        bool added = (extra_arg != 0);
-        if(str_data == "_ignore")
+        // change the names it shows. refresh the list for these tags as well;
+        // schedule_tox_saves_changed() coalesces.
+        if(tag == QLatin1String("_ignore") || tag == QLatin1String("_pal") ||
+           tag == QLatin1String("_leader") || tag == QLatin1String("_tox") ||
+           tag == QLatin1String("_tox_friend") || tag == QLatin1String("_tox_save") ||
+           tag == QLatin1String("_tox_active"))
+            TheDwycoCore->schedule_tox_saves_changed();
+        if(tag == QLatin1String("_ignore"))
         {
             if(!suid.isEmpty())
             {
@@ -702,7 +701,7 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
                     c->update_is_blocked(added);
             }
         }
-        else if(str_data == "_pal")
+        else if(tag == QLatin1String("_pal"))
         {
             if(!suid.isEmpty())
             {
@@ -710,7 +709,7 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
                     c->update_pal(added);
             }
         }
-        else if(str_data == "_tox_friend")
+        else if(tag == QLatin1String("_tox_friend"))
         {
             if(!suid.isEmpty())
             {
@@ -721,7 +720,7 @@ DwycoCore::dwyco_sys_event_callback(int cmd, int id,
                     c->load_external_state(suid);
             }
         }
-        else if(str_data == "_tox")
+        else if(tag == QLatin1String("_tox"))
         {
             if(!suid.isEmpty())
             {

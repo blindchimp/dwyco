@@ -97,7 +97,6 @@ static int Se_cmd_to_api[] =
     DWYCO_SE_MSG_ATTACHMENT_RECEIVE_OK,
     DWYCO_SE_MSG_ATTACHMENT_RECEIVE_FAILED,
     DWYCO_SE_TOX_FRIEND_STATUS_MESSAGE,
-    DWYCO_SE_UID_TAG_CHANGE,
     -1,
 };
 
@@ -297,30 +296,16 @@ se_emit_msg_pull_ok(const vc& mid, const vc& uid)
 }
 
 void
-se_emit_msg_tag_change(const vc& mid, const vc& uid, const vc& tag, int added)
+se_emit_tag_change(const vc& key, const vc& uid, const vc& tag, int added)
 {
     vc v(VC_VECTOR);
     v[0] = SE_MSG_TAG_CHANGE;
-    v[1] = uid.is_nil() ? vc("") : map_to_representative_uid(uid);
-    v[2] = mid;
-    v[3] = tag;
-    v[4] = added;
-    Se_q.append(v);
-    GRTLOG("se_emit_msg_tag_change %s", (const char *)mid, 0);
-    GRTLOGVC(v);
-}
-
-void
-se_emit_uid_tag_change(const vc& uid, const vc& key, const vc& tag, int added)
-{
-    vc v(VC_VECTOR);
-    v[0] = SE_UID_TAG_CHANGE;
     v[1] = uid.is_nil() ? vc("") : map_to_representative_uid(uid);
     v[2] = key;
     v[3] = tag;
     v[4] = added;
     Se_q.append(v);
-    GRTLOG("se_emit_uid_tag_change %s", key.type() == VC_STRING ? (const char *)key : "", 0);
+    GRTLOG("se_emit_tag_change %s", key.type() == VC_STRING ? (const char *)key : "", 0);
     GRTLOGVC(v);
 }
 
@@ -485,7 +470,6 @@ se_process()
             break;
 
         case SE_MSG_TAG_CHANGE:
-        case SE_UID_TAG_CHANGE:
         {
             const vc& uid = Se_q[i][1];
             const vc& key = Se_q[i][2];
