@@ -143,6 +143,7 @@ struct OutgoingFileTransfer {
     vc recipient_pseudo;
     uint32_t tox_fn;
     uint32_t tox_fnum;
+    int last_percent;
 };
 static std::map<DwString, OutgoingFileTransfer> Outgoing_xfers;
 
@@ -304,6 +305,21 @@ static DwString
 xfer_key(uint32_t fn, uint32_t fnum)
 {
     return DwString::fromInt(fn) + "_" + DwString::fromInt(fnum);
+}
+
+static void
+emit_file_send_progress(OutgoingFileTransfer &xfer)
+{
+    int percent = 0;
+    if(xfer.file_size > 0)
+        percent = (int)((xfer.sent_size * 100) / xfer.file_size);
+    if(percent > 100)
+        percent = 100;
+    if(percent == xfer.last_percent)
+        return;
+    xfer.last_percent = percent;
+    DwString mid((const char *)xfer.local_mid, xfer.local_mid.len());
+    se_emit_msg_status(mid, xfer.recipient_pseudo, DwString("Sending"), percent);
 }
 
 static vc
@@ -510,6 +526,27 @@ tox_uid_tag_add(const vc &pseudo_uid)
         sql_add_tag(hex_uid, "_tox");
 }
 
+// keep the friend cache in step with a per-friend event. without this,
+// dwyco_uid_to_info() and the friend model keep handing out values from the
+// last full rebuild, so a change only shows up after something else happens
+// to rebuild the cache.
+static void
+tox_friend_cache_update_field(const vc &pubkey, const char *field, const vc &value)
+{
+    if(Friend_cache.is_nil())
+        return;
+    int n = Friend_cache.num_elems();
+    for(int i = 0; i < n; ++i)
+    {
+        vc pk;
+        if(Friend_cache[i].find("pubkey", pk) && pk == pubkey)
+        {
+            Friend_cache[i].add_kv(field, value);
+            return;
+        }
+    }
+}
+
 static void
 process_tox_event(const char *type, const vc &args)
 {
@@ -604,6 +641,7 @@ process_tox_event(const char *type, const vc &args)
         vc pseudo = tox_pubkey_to_pseudo_uid(pubkey);
         tox_uid_tag_add(pseudo);
         (void)fn;
+        tox_friend_cache_update_field(pubkey, "name", name);
         se_emit(SE_TOX_FRIEND_NAME, pseudo, name);
         if(!name.is_nil() && name != vc(""))
         {
@@ -614,6 +652,14 @@ process_tox_event(const char *type, const vc &args)
                 save_info(Session_infos, "sinfo");
             safe_add_crdt_tag(to_hex(pseudo), "_tox_friend", name);
         }
+
+    } else if(strcmp(type, "friend_status_message") == 0 && args.num_elems() >= 3) {
+        vc pubkey = args[1];
+        vc status_message = args[2];
+        vc pseudo = tox_pubkey_to_pseudo_uid(pubkey);
+        tox_uid_tag_add(pseudo);
+        tox_friend_cache_update_field(pubkey, "status_message", status_message);
+        se_emit(SE_TOX_FRIEND_STATUS_MESSAGE, pseudo, status_message);
 
     } else if(strcmp(type, "file_request") == 0 && args.num_elems() >= 5) {
         uint32_t fn = (uint32_t)(int)args[0];
@@ -896,6 +942,7 @@ process_tox_event(const char *type, const vc &args)
                 Tox_q->mark_sent(xfer.row_id);
             }
 
+            se_emit_msg(SE_MSG_SEND_SUCCESS, xfer.local_mid, xfer.recipient_pseudo);
             Outgoing_xfers.erase(oit);
             return;
         }
@@ -931,6 +978,7 @@ process_tox_event(const char *type, const vc &args)
         if(toxp_file_send_data(Tox_plugin, fn, fnum, position, chunk))
         {
             xfer.sent_size += n;
+            emit_file_send_progress(xfer);
         }
         else
         {
@@ -3008,6 +3056,8 @@ tox_bridge_send_queued()
         xfer.recipient_pseudo = recipient_pseudo;
         xfer.tox_fn = fn;
         xfer.tox_fnum = fnum;
+        xfer.last_percent = -1;
+        emit_file_send_progress(xfer);
         Outgoing_xfers[xfer_key(fn, fnum)] = xfer;
         GRTLOG("tox: file send initiated fn=%d fnum=%d", (int)fn, (int)fnum);
         return;

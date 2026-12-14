@@ -3645,10 +3645,25 @@ sql_uid_updated_since(vc time)
     try
     {
         sql_start_transaction();
+        // note: gmt.mid is either a message id (ordinary message tags) or
+        // hex(uid) (the uid tags listed in temp.static_uid_tags). the old
+        // query joined every newtag against gi, which silently dropped the
+        // uid-valued tags (eg. _ignore/_pal/_tox) because they have no gi
+        // row. include both forms here.
         vc res = sql_simple(
                     "WITH "
-                    "newtags(mid) as (select mid from gmt where time > ?1 union select mid from gmt,gtomb using(guid) where gtomb.time > ?1) "
-                    "select distinct assoc_uid from gi,newtags using(mid) union select assoc_uid from gi where date > ?1",
+                    "newtags(mid, tag) as ("
+                    "  select mid, tag from gmt where time >= ?1 "
+                    "  union "
+                    "  select gmt.mid, gmt.tag from gmt join gtomb on gmt.guid = gtomb.guid where gtomb.time >= ?1"
+                    ") "
+                    "select distinct uid from ("
+                    "  select gi.assoc_uid as uid from gi join newtags on gi.mid = newtags.mid "
+                    "  union "
+                    "  select newtags.mid as uid from newtags join temp.static_uid_tags using(tag) "
+                    "  union "
+                    "  select assoc_uid as uid from gi where date >= ?1"
+                    ")",
                     time);
         sql_commit_transaction();
         // map down the results

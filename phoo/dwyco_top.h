@@ -102,6 +102,9 @@ public:
         m_percent_synced = 0;
         m_group_status = 0;
         m_eager_pull = 0;
+        m_group_private_key_valid = 0;
+        m_sync_schema_mismatch_uids.clear();
+        m_sync_schema_mismatch_count = 0;
         m_any_unviewed = false;
         m_invisible = false;
         m_android_migrate = Android_migrate;
@@ -115,6 +118,7 @@ public:
         m_tox_connected = 0;
         m_tox_self_address = "";
         m_tox_self_name = "";
+        m_tox_reset_error = "";
         m_auto_away_enabled = false;
         m_auto_away_timeout = 300;
         m_is_auto_away = false;
@@ -143,7 +147,11 @@ public:
         MSG_SEND_SUCCESS = DWYCO_SE_MSG_SEND_SUCCESS,
         MSG_SEND_STATUS = DWYCO_SE_MSG_SEND_STATUS,
         MSG_SEND_DELIVERY_SUCCESS = DWYCO_SE_MSG_SEND_DELIVERY_SUCCESS,
-        MSG_SEND_CANCELED = DWYCO_SE_MSG_SEND_CANCELED
+        MSG_SEND_CANCELED = DWYCO_SE_MSG_SEND_CANCELED,
+        INCOMING_ATTACHMENT_START = DWYCO_SE_MSG_ATTACHMENT_RECEIVE_START,
+        INCOMING_ATTACHMENT_STATUS = DWYCO_SE_MSG_ATTACHMENT_RECEIVE_STATUS,
+        INCOMING_ATTACHMENT_OK = DWYCO_SE_MSG_ATTACHMENT_RECEIVE_OK,
+        INCOMING_ATTACHMENT_FAILED = DWYCO_SE_MSG_ATTACHMENT_RECEIVE_FAILED
     };
 
     enum Profile_info {
@@ -291,6 +299,7 @@ public:
     Q_INVOKABLE void set_fav_message(QString mid, int val);
     Q_INVOKABLE int has_tag_message(QString mid, QString tag);
     Q_INVOKABLE int is_queued_message(QString mid);
+    Q_INVOKABLE QVariantMap qd_msg_info(QString pers_id);
     Q_INVOKABLE void set_tag_message(QString mid, QString tag);
     Q_INVOKABLE void unset_tag_message(QString mid, QString tag);
 
@@ -452,6 +461,8 @@ signals:
     void new_msg(const QString& from_uid, const QString& txt, const QString& mid);
     void msg_send_status(int status, const QString& recipient, const QString& pers_id);
     void msg_progress(const QString& pers_id, const QString& recipient, const QString& msg, int percent_done);
+    void incoming_attachment_status(int status, const QString& sender, const QString& xfer_id,
+                                    const QString& display_name, int percent);
     void sys_invalidate_profile(const QString& uid);
     void sys_msg_idx_updated(const QString& uid);
     void sys_uid_resolved(const QString& uid);
@@ -534,8 +545,10 @@ signals:
     void emergency_exit_signal(int what, int must_exit, QString msg);
 
     void tox_connection_status_changed(int connected);
+    void tox_friend_name_changed(QString pseudo_uid);
     void tox_friend_status_changed(QString pseudo_uid, QString status);
     void tox_friend_user_status_changed(QString pseudo_uid, QString user_status);
+    void tox_friend_status_message_changed(QString pseudo_uid);
     void tox_user_status_changed(QString user_status);
     void tox_import_finished();
     void auto_away_state_changed(bool is_away);

@@ -2920,11 +2920,20 @@ MMChannel::recv_config(vc cfg)
                 Netlog_signal.emit(tube->mklog("event", "wrong sync pw"));
                 GRTLOG("wrong group pw them %s us %s", (const char *)to_hex(pw), (const char *)to_hex(ipw));
                 // notify clients so they can tell the user which device needs
-                // updating to keep syncing working.
+                // updating to keep syncing working. only do this for devices
+                // that are actually members of our group: stray/rogue devices
+                // that try to sync with the wrong group key must not raise the
+                // "member needs upgrading" warning in the ui.
+                vc members = Group_uids;
+                if(!members.is_nil() && members.contains(ruid))
                 {
                     DwString detail = "sync rejected: group or schema mismatch (update required)";
                     vc d(VC_BSTRING, detail.c_str(), detail.length());
                     se_emit(SE_SYNC_SCHEMA_MISMATCH, ruid, d, false);
+                }
+                else
+                {
+                    GRTLOG("ignoring sync mismatch from non-member %s", (const char *)to_hex(ruid), 0);
                 }
                 goto cleanup;
             }
