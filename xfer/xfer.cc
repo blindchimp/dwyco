@@ -850,7 +850,7 @@ got_alarm(int)
     _exit(0);
 }
 
-#define TEST
+#undef TEST
 int
 main(int argc, char **argv)
 {
