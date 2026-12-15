@@ -44,6 +44,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <signal.h>
@@ -79,6 +80,7 @@ off_t Start_offset;
 off_t Total_recv;
 off_t Session_recv;
 int Recv_to_null;
+int Using_part;
 
 #define MAXFILESIZE (300 * 1024 * 1024)
 
@@ -557,10 +559,39 @@ recv_response(vc sock)
             // 2 is session_id, not sure why i put that in
             Client_UID = resp[3];
             Client_MID = resp[4];
-            int fd;
-            if((fd = get_write_locked_fd(PartFilename)) == -1)
+            struct stat st;
+            if(stat((const char *)PartFilename, &st) == 0 &&
+                    st.st_size > (off_t)(long)Filesize)
+            {
+                dolog("part file bigger than filesize");
+                unlink((const char *)PartFilename);
+                unlink((const char *)Filename);
                 return 0;
+            }
+            int fd;
+            if(access((const char *)Filename, F_OK) == 0)
+            {
+                Using_part = 0;
+                if((fd = get_write_locked_fd(Filename)) == -1)
+                    return 0;
+            }
+            else
+            {
+                Using_part = 1;
+                if((fd = get_write_locked_fd(PartFilename)) == -1)
+                    return 0;
+            }
             File = fd;
+
+            if(Start_offset > (off_t)(long)Filesize)
+            {
+                dolog("existing file bigger than filesize");
+                close(File);
+                File = -1;
+                unlink((const char *)PartFilename);
+                unlink((const char *)Filename);
+                return 0;
+            }
 
             if(lseek(File, Start_offset, SEEK_SET) == -1)
                 return 0;
@@ -660,7 +691,10 @@ do_recvfile(vc sock)
         if(!Recv_to_null && write(File, buf, len) != len)
         {
             dolog("disk write failed");
-            unlink(PartFilename);
+            if(Using_part)
+                unlink((const char *)PartFilename);
+            else
+                unlink((const char *)Filename);
             exit(0);
         }
         total += len;
@@ -671,7 +705,7 @@ do_recvfile(vc sock)
     alarm(60);
     if(close(File) != 0)
         done = 0;
-    if(done)
+    if(done && Using_part)
     {
         if(rename((const char *)PartFilename, (const char *)Filename) != 0)
         {
