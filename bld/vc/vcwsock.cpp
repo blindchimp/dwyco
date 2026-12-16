@@ -1213,6 +1213,7 @@ vc_winsock::socket_close(int close_info)
 		used_connect = 0;
 		async_error = 0;
 #if defined(STREAM_RECV) || defined(STREAM_XMIT)
+#error "why did you define STREAM_RECV OR STREAM_XMIT"
 	// don't do this, because if an exception is
 	// raised that closes the socket, we still
 	// want the buffered contents that preceeded

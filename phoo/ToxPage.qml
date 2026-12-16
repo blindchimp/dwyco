@@ -14,6 +14,8 @@ import QtQuick.Dialogs
 import QtCore
 
 Page {
+    id: tox_page
+
     anchors.fill: parent
     header: SimpleToolbar {
         extras: Label {
@@ -31,6 +33,23 @@ Page {
     property string origName: ""
     property string origStatus: ""
 
+    // one layout that adapts to the width it is given, rather than a separate
+    // phone layout. a narrow desktop window takes the same path as a phone.
+    readonly property bool compact: width < 600
+
+    // the app-wide secondary_text is tuned for white surfaces. on the amber
+    // page it lands just under 4.5:1, so use a slightly darker warm grey here.
+    readonly property color muted_text: "#5f5a4e"
+
+    // while a modal dialog is up, the page underneath must not react to a
+    // drag that starts on the dialog (android otherwise still flicks it).
+    readonly property bool dialog_open: deleteFriendDialog.visible
+
+    // friend rows open a menu on tap-and-hold or on the trailing button, so
+    // deleting a friend does not depend on a selection highlight.
+    property string pendingFriendName: ""
+    property string pendingFriendPubkey: ""
+
     // the tox status state is owned by tox_state in main.qml, which the
     // tox save page reads too, so the two status panels cannot disagree.
     // the name/address shown while signed out come from the same place,
@@ -46,6 +65,15 @@ Page {
 
     // one wording, shared with the tox save page's card.
     readonly property string connStatusText: tox_state.statusText
+
+    // the full Tox ID to show and copy. signed out, fall back to the last
+    // address this device used so the row stays in the same place.
+    readonly property string selfToxId: {
+        var a = core.tox_self_address
+        if (a.length > 0)
+            return a
+        return tox_state.cachedAddress
+    }
 
     // the extra guidance this page adds on top of the shared headline.
     readonly property string connBannerText: {
@@ -131,8 +159,11 @@ Page {
         return xorEven === ck && xorOdd === co
     }
 
-    // status text and the sign in banner are now bound to tox_state, so
-    // there is nothing to re-derive here.
+    function openDeleteFriend(nm, pk) {
+        pendingFriendName = nm
+        pendingFriendPubkey = pk
+        deleteFriendDialog.open()
+    }
 
     function autoInitToxIdentity() {
         if (core.tox_get_name() === "" && core.tox_get_status_message() === "") {
@@ -209,6 +240,12 @@ Page {
             if(statusIdx >= 0)
                 userStatusCombo.currentIndex = statusIdx
         }
+        function onTox_friend_name_changed(pseudo_uid) {
+            ToxFriendModel.load_friends()
+        }
+        function onTox_friend_status_message_changed(pseudo_uid) {
+            ToxFriendModel.load_friends()
+        }
         function onTox_import_finished() {
             refreshToxIdentity()
         }
@@ -281,175 +318,200 @@ Page {
         onTriggered: ToxFriendModel.load_friends()
     }
 
+    // one scroll surface: status, settings and the friend list all live in
+    // the same ColumnLayout. keeping the controls here rather than in a
+    // ListView header also keeps them in the page's own id scope, which the
+    // profile refresh code relies on.
     ScrollView {
         id: tox_scroll
         anchors.fill: parent
-        anchors.margins: mm(2)
+        anchors.margins: tox_page.compact ? mm(1.5) : mm(2)
         clip: true
         ScrollBar.vertical.policy: ScrollBar.AsNeeded
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
+        // ScrollView's contentItem is a Flickable, but typed as an Item here,
+        // so freeze it with a Binding rather than a direct property write.
+        Binding {
+            target: tox_scroll.contentItem
+            property: "interactive"
+            value: !tox_page.dialog_open
+        }
+        // android otherwise lets the whole page be dragged past its edges
+        // (and sideways) and then snaps it back.
+        Binding {
+            target: tox_scroll.contentItem
+            property: "boundsBehavior"
+            value: Flickable.StopAtBounds
+        }
+        Binding {
+            target: tox_scroll.contentItem
+            property: "flickableDirection"
+            value: Flickable.VerticalFlick
+        }
+
         ColumnLayout {
             width: tox_scroll.availableWidth
-            spacing: mm(1)
+            spacing: mm(2)
 
-        Pane {
-            Layout.fillWidth: true
-            padding: mm(1.5)
-            background: Rectangle {
-                color: "white"
-                radius: mm(1)
-                border.color: "#e6ddc6"
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                spacing: mm(1)
-
-                Rectangle {
-                    id: statusIndicator
-                    Layout.preferredWidth: dp(12)
-                    Layout.preferredHeight: dp(12)
-                    radius: width / 2
-                    color: tox_state.dotColor
-                }
-
-                Label {
-                    text: connStatusText
-                    font.bold: true
-                    font.pixelSize: dp(13)
-                    color: primary_text
-                }
-
-                Label {
-                    text: "Status:"
-                    enabled: tox_state.state === "signedin"
-                    color: secondary_text
-                    font.pixelSize: dp(11)
-                }
-
-                ComboBox {
-                    id: userStatusCombo
-                    model: ["Available", "Away", "Busy"]
-                    enabled: tox_state.state === "signedin"
-                    onActivated: {
-                        var map = ["none", "away", "busy"]
-                        core.tox_set_user_status(map[currentIndex])
-                    }
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                Button {
-                    text: "Tox save…"
-                    onClicked: stack.push(tox_acct)
-                }
-            }
-        }
-        Pane {
-            visible: showSignInBanner
-            Layout.fillWidth: true
-            padding: mm(2)
-            background: Rectangle {
-                color: "white"
-                radius: mm(1.5)
-                border.color: "#e6ddc6"
-            }
-            Layout.topMargin: mm(1)
+            // ---- identity and connection ----
 
             ColumnLayout {
-                width: parent.width
+                Layout.fillWidth: true
                 spacing: mm(1)
 
-                Label {
-                    text: connBannerText
-                    wrapMode: Text.WordWrap
+                RowLayout {
                     Layout.fillWidth: true
-                    font.pixelSize: dp(14)
-                    color: primary_text
-                }
+                    spacing: mm(1)
 
-                ColumnLayout {
-                    visible: tox_state.present
-                    spacing: mm(0.5)
-                    Layout.fillWidth: true
+                    Rectangle {
+                        id: statusIndicator
+                        Layout.preferredWidth: dp(12)
+                        Layout.preferredHeight: dp(12)
+                        radius: width / 2
+                        color: tox_state.dotColor
+                    }
 
-                    RowLayout {
-                        spacing: mm(1)
+                    Label {
                         Layout.fillWidth: true
-
-                        Label {
-                            text: "Tox save"
-                            font.bold: true
-                            color: primary_text
-                        }
-
-                        Label {
-                            visible: tox_state.encrypted
-                            text: "Password protected"
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                            color: secondary_text
-                        }
-
-                        Label {
-                            visible: !tox_state.encrypted
-                            text: {
-                                if (tox_state.cachedName !== "")
-                                    return tox_state.cachedName
-                                var name = core.tox_get_name()
-                                if (name !== "")
-                                    return name
-                                return "Unnamed"
-                            }
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            color: primary_text
-                        }
-
-                        Label {
-                            visible: !tox_state.encrypted
-                                     && tox_state.cachedAddress.length > 0
-                            font.family: "monospace"
-                            font.pixelSize: dp(10)
-                            text: tox_state.displayId
-                            verticalAlignment: Text.AlignVCenter
-                            color: secondary_text
-                        }
-
-                        Button {
-                            visible: !tox_state.encrypted
-                                     && tox_state.cachedAddress.length > 0
-                            text: "Copy"
-                            onClicked: core.copy_to_clipboard(tox_state.cachedAddress)
-                        }
+                        text: tox_page.connStatusText
+                        font.bold: true
+                        font.pixelSize: dp(14)
+                        color: primary_text
+                        wrapMode: Text.WordWrap
                     }
                 }
 
                 RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: mm(2)
+                    Layout.fillWidth: true
+                    spacing: mm(1)
+                    visible: tox_state.state === "signedin"
 
-                    Button {
-                        text: "Sign in"
-                        onClicked: openToxSignIn()
+                    Label {
+                        text: "Availability"
+                        color: muted_text
+                        font.pixelSize: dp(12)
                     }
 
-                    Button {
-                        text: "Go to Tox save…"
-                        onClicked: stack.push(tox_acct)
+                    ComboBox {
+                        id: userStatusCombo
+                        Layout.fillWidth: true
+                        model: ["Available", "Away", "Busy"]
+                        enabled: tox_state.state === "signedin"
+                        onActivated: {
+                            var map = ["none", "away", "busy"]
+                            core.tox_set_user_status(map[currentIndex])
+                        }
                     }
                 }
 
+                // the identity is copied far more often than it is read, so
+                // keep it and its copy button in one fixed place above the
+                // sign-in guidance, whether or not a save is running.
                 ColumnLayout {
-                    visible: identityInUseElsewhere
+                    Layout.fillWidth: true
+                    spacing: mm(0.5)
+                    visible: tox_page.selfToxId.length > 0
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: mm(1)
+
+                        Label {
+                            text: "Tox ID"
+                            font.bold: true
+                            color: primary_text
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Button {
+                            text: "Copy Tox ID"
+                            onClicked: core.copy_to_clipboard(tox_page.selfToxId)
+                        }
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: tox_page.selfToxId
+                        font.family: "monospace"
+                        font.pixelSize: dp(10)
+                        color: muted_text
+                        wrapMode: Text.WrapAnywhere
+                    }
+                }
+
+                // sign in guidance for a locked, signed out or empty save
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: mm(1)
+                    visible: tox_page.showSignInBanner
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: tox_page.connBannerText
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: dp(13)
+                        color: primary_text
+                    }
+
+                    ColumnLayout {
+                        visible: tox_state.present
+                        Layout.fillWidth: true
+                        spacing: mm(0.5)
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: mm(1)
+
+                            Label {
+                                text: "Tox save"
+                                font.bold: true
+                                color: primary_text
+                            }
+
+                            Label {
+                                visible: tox_state.encrypted
+                                text: "Password protected"
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                                color: muted_text
+                            }
+
+                            Label {
+                                visible: !tox_state.encrypted
+                                text: {
+                                    if (tox_state.cachedName !== "")
+                                        return tox_state.cachedName
+                                    var name = core.tox_get_name()
+                                    if (name !== "")
+                                        return name
+                                    return "Unnamed"
+                                }
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                color: primary_text
+                            }
+                        }
+
+                    }
+
+                    Button {
+                        visible: tox_state.state === "locked"
+                                 || tox_state.state === "signedout"
+                        text: "Sign in"
+                        onClicked: openToxSignIn()
+                    }
+                }
+
+                // the identity on disk is running on another device
+                ColumnLayout {
+                    visible: tox_page.identityInUseElsewhere
                     Layout.fillWidth: true
                     spacing: mm(0.5)
 
                     Label {
-                        text: disabledByRemote
+                        text: tox_page.disabledByRemote
                               ? "Tox was turned off here because this Tox save is now in use on another device."
                               : "This Tox save is in use on another device."
                         wrapMode: Text.WordWrap
@@ -459,13 +521,13 @@ Page {
                     }
 
                     Label {
-                        text: remoteRow
-                              ? "Tox save " + shortHex(remoteRow.pubkey) + " is in use on device "
-                                + shortHex(remoteRow.holder) + "."
+                        text: tox_page.remoteRow
+                              ? "Tox save " + tox_page.shortHex(tox_page.remoteRow.pubkey) + " is in use on device "
+                                + tox_page.shortHex(tox_page.remoteRow.holder) + "."
                               : ""
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
-                        color: secondary_text
+                        color: muted_text
                         font.pixelSize: dp(11)
                     }
 
@@ -482,7 +544,6 @@ Page {
                     ColumnLayout {
                         visible: tox_state.diffHeadline(tox_state.diffState) !== ""
                         Layout.fillWidth: true
-                        Layout.leftMargin: mm(1)
                         spacing: mm(0.25)
 
                         RowLayout {
@@ -509,10 +570,9 @@ Page {
                         Label {
                             visible: text !== ""
                             Layout.fillWidth: true
-                            Layout.leftMargin: mm(2.5)
                             text: tox_state.diffSummary()
                             font.pixelSize: dp(10)
-                            color: secondary_text
+                            color: muted_text
                             wrapMode: Text.WordWrap
                         }
 
@@ -523,10 +583,9 @@ Page {
                                 required property int index
                                 visible: index < tox_state.diffBulletCap
                                 Layout.fillWidth: true
-                                Layout.leftMargin: mm(2.5)
                                 text: "• " + tox_state.diffLine(modelData)
                                 font.pixelSize: dp(10)
-                                color: secondary_text
+                                color: muted_text
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -534,281 +593,78 @@ Page {
                         Label {
                             visible: tox_state.diffOverflow !== ""
                             Layout.fillWidth: true
-                            Layout.leftMargin: mm(2.5)
                             text: tox_state.diffOverflow
                             font.pixelSize: dp(10)
-                            color: secondary_text
+                            color: muted_text
                             wrapMode: Text.WordWrap
                         }
 
                         Label {
                             Layout.fillWidth: true
-                            Layout.leftMargin: mm(2.5)
                             text: tox_state.diffDetail(tox_state.diffState)
                             font.pixelSize: dp(10)
-                            color: secondary_text
+                            color: muted_text
                             wrapMode: Text.WordWrap
                         }
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Button {
-                            text: "Sign in here instead"
-                            onClicked: takeOverIdentity()
-                        }
-
-                        Button {
-                            text: "Go to Tox save…"
-                            onClicked: stack.push(tox_acct)
-                        }
-
-                        Item { Layout.fillWidth: true }
+                    Button {
+                        text: "Sign in here instead"
+                        onClicked: tox_page.takeOverIdentity()
                     }
                 }
-            }
-        }
 
-        Pane {
-            Layout.fillWidth: true
-            padding: mm(1.5)
-            background: Rectangle {
-                color: "white"
-                radius: mm(1)
-                border.color: "#e6ddc6"
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                spacing: mm(1)
+                ItemDelegate {
+                    Layout.fillWidth: true
+                    text: "Tox save…"
+                    onClicked: stack.push(tox_acct)
+                }
 
                 CheckBox {
                     id: toxAutoLoginCb
-                    text: "Login to tox automatically"
+                    Layout.fillWidth: true
+                    text: "Sign in to Tox automatically"
                     onCheckedChanged: {
                         core.set_local_setting("tox_auto_login", checked ? "1" : "0")
                     }
                 }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-            }
-        }
-
-        // note: publishing/unpublishing a shared identity lives on the
-        // account page (see ToxAcct.qml), next to the shared list itself.
-        // this page only reports who is holding the identity.
-
-        Pane {
-            Layout.fillWidth: true
-            padding: mm(1.5)
-            visible: tox_state.state === "signedin"
-            background: Rectangle {
-                color: "white"
-                radius: mm(1)
-                border.color: "#e6ddc6"
             }
 
-            RowLayout {
-                anchors.fill: parent
-                enabled: tox_state.state === "signedin"
-                spacing: mm(1)
-
-                CheckBox {
-                    id: autoAwayCb
-                    text: "Auto-away on inactivity"
-                    checked: core.auto_away_enabled
-                    onCheckedChanged: {
-                        core.auto_away_enabled = checked
-                        core.set_local_setting("auto_away_enabled", checked ? "1" : "0")
-                        if (checked)
-                            core.start_auto_away()
-                        else
-                            core.stop_auto_away()
-                    }
-                }
-
-                ComboBox {
-                    id: autoAwayTimeout
-                    model: ["1 min", "2 min", "5 min", "10 min", "15 min", "30 min"]
-                    enabled: tox_state.state === "signedin" && autoAwayCb.checked
-                    onActivated: {
-                        var values = [60, 120, 300, 600, 900, 1800]
-                        core.auto_away_timeout = values[currentIndex]
-                        core.set_local_setting("auto_away_timeout", values[currentIndex].toString())
-                    }
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: "#d9cfb6"
             }
-        }
 
-        Pane {
-            Layout.fillWidth: true
-            padding: mm(1.5)
-            visible: tox_state.state === "signedin"
-            background: Rectangle {
-                color: "white"
-                radius: mm(1)
-                border.color: "#e6ddc6"
-            }
+            // ---- friends ----
 
             ColumnLayout {
-                anchors.fill: parent
-                spacing: mm(1)
-
-                RowLayout {
-                    spacing: mm(1)
-
-                    TextFieldX {
-                        id: toxNameInput
-                        placeholder_text: "Enter client name..."
-                        Layout.fillWidth: true
-                    }
-
-                    TextFieldX {
-                        id: toxStatusInput
-                        placeholder_text: "Enter status message..."
-                        Layout.fillWidth: true
-                    }
-
-                    Button {
-                        text: "Update"
-                        enabled: tox_state.state === "signedin" && (toxNameInput.text_input !== origName || toxStatusInput.text_input !== origStatus)
-                        onClicked: {
-                            core.tox_set_name(toxNameInput.text_input)
-                            core.tox_set_status_message(toxStatusInput.text_input)
-                            origName = toxNameInput.text_input
-                            origStatus = toxStatusInput.text_input
-                        }
-                    }
-                }
-            }
-        }
-
-        Pane {
-            Layout.fillWidth: true
-            padding: mm(1.5)
-            visible: tox_state.state === "signedin"
-            background: Rectangle {
-                color: "white"
-                radius: mm(1)
-                border.color: "#e6ddc6"
-            }
-
-            RowLayout {
-                anchors.fill: parent
+                Layout.fillWidth: true
                 spacing: mm(1)
 
                 Label {
-                    text: "Tox ID"
+                    text: "Friends"
                     font.bold: true
+                    font.pixelSize: dp(13)
                     color: primary_text
                 }
 
                 Label {
-                    text: core.tox_self_address.substring(0, 8) + "…"
-                    font.family: "monospace"
+                    Layout.fillWidth: true
+                    text: "Add a friend by their Tox ID"
                     font.pixelSize: dp(11)
-                    color: secondary_text
-                    Layout.fillWidth: true
-                    verticalAlignment: Text.AlignVCenter
+                    color: muted_text
                 }
-
-                Button {
-                    text: "Copy"
-                    onClicked: core.copy_to_clipboard(core.tox_self_address)
-                }
-            }
-        }
-
-        Pane {
-            Layout.fillWidth: true
-            padding: mm(1.5)
-            visible: tox_state.state === "signedin"
-            background: Rectangle {
-                color: "white"
-                radius: mm(1)
-                border.color: "#e6ddc6"
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                enabled: tox_state.state === "signedin"
-                visible: tox_state.state === "signedin"
-                spacing: mm(1)
-
-                Rectangle {
-                    Layout.preferredWidth: mm(16)
-                    Layout.preferredHeight: mm(16)
-                    radius: width / 2
-                    color: amber_light
-                    clip: true
-
-                    Image {
-                        id: toxAvatarImg
-                        anchors.fill: parent
-                        fillMode: Image.PreserveAspectCrop
-                        sourceSize.width: 256
-                        sourceSize.height: 256
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-
-                    Label {
-                        text: "Profile picture"
-                        font.bold: true
-                        color: primary_text
-                    }
-
-                    Label {
-                        text: "Choose an image to show to your friends."
-                        color: secondary_text
-                        font.pixelSize: dp(10)
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                }
-
-                Button {
-                    text: "Set…"
-                    onClicked: avatarFileDialog.open()
-                }
-
-                Button {
-                    text: "Remove"
-                    onClicked: core.tox_clear_avatar()
-                }
-            }
-        }
-
-        Pane {
-            Layout.fillWidth: true
-            padding: mm(1.5)
-            background: Rectangle {
-                color: "white"
-                radius: mm(1)
-                border.color: "#e6ddc6"
-            }
-
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: mm(1)
 
                 RowLayout {
+                    Layout.fillWidth: true
                     spacing: mm(1)
 
                     TextFieldX {
                         id: toxIdInput
                         enabled: tox_state.state === "signedin"
-                        placeholder_text: "Paste Tox ID here..."
+                        placeholder_text: "Tox ID"
+                        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                         validator: RegularExpressionValidator { regularExpression: /[0-9a-fA-F]{0,76}/ }
                         Layout.fillWidth: true
                     }
@@ -816,7 +672,7 @@ Page {
                     Button {
                         id: addFriendButton
                         text: "Add"
-                        enabled: tox_state.state === "signedin" && isValidToxId(toxIdInput.text_input)
+                        enabled: tox_state.state === "signedin" && tox_page.isValidToxId(toxIdInput.text_input)
                         onClicked: {
                             core.tox_add_friend(toxIdInput.text_input, "Hello from Phoo!")
                             toxIdInput.text_input = ""
@@ -824,78 +680,43 @@ Page {
                     }
                 }
 
-                Button {
-                    text: "Delete selected friend"
-                    enabled: friendList.currentIndex >= 0
+                ColumnLayout {
                     Layout.fillWidth: true
-                    onClicked: deleteFriendDialog.open()
-                }
-            }
-        }
+                    spacing: 0
 
-        Label {
-            text: "FRIENDS"
-            font.pixelSize: dp(10)
-            font.bold: true
-            font.letterSpacing: dp(1)
-            color: amber_dark
-            Layout.topMargin: mm(1)
-        }
+                    Repeater {
+                        model: ToxFriendModel
 
-        Pane {
-            Layout.fillWidth: true
-            padding: mm(1)
-            visible: tox_state.state === "signedin"
-            background: Rectangle {
-                color: "white"
-                radius: mm(1)
-                border.color: "#e6ddc6"
-            }
-
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: mm(1)
-
-                ListView {
-                    id: friendList
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(contentHeight, mm(40))
-                    clip: true
-                    spacing: mm(1)
-                    model: ToxFriendModel
-                    currentIndex: -1
-                    ScrollBar.vertical: ScrollBar { }
-
-                    delegate: Item {
-                        width: ListView.view.width
-                        height: mm(11)
-
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: mm(0.5)
-                            radius: mm(1)
-                            color: friendList.currentIndex === index ? "#fdf3d8" : "transparent"
-                            border.color: friendList.currentIndex === index ? amber_dark : "transparent"
-                            border.width: friendList.currentIndex === index ? 1 : 0
+                        delegate: Rectangle {
+                            id: friendRow
+                            Layout.fillWidth: true
+                            implicitHeight: Math.max(mm(11), friendRowLayout.implicitHeight + mm(1.5))
+                            color: friendMouse.containsMouse ? "#fdf3d8" : "transparent"
 
                             MouseArea {
+                                id: friendMouse
                                 anchors.fill: parent
-                                onClicked: friendList.currentIndex = index
-                                onDoubleClicked: {
+                                hoverEnabled: true
+                                onClicked: {
                                     var pseudo_uid = pubkey.substring(0, 20)
                                     top_dispatch.uid_selected(pseudo_uid, "clicked")
                                 }
+                                onPressAndHold: friendMenu.popup()
                             }
 
                             RowLayout {
+                                id: friendRowLayout
                                 anchors.fill: parent
-                                anchors.margins: mm(1)
+                                anchors.leftMargin: mm(1)
+                                anchors.rightMargin: mm(1)
+                                anchors.topMargin: mm(0.5)
+                                anchors.bottomMargin: mm(0.5)
                                 spacing: mm(1)
 
                                 ToxBadge {
                                     friendUid: pubkey.substring(0, 20)
-                                    width: dp(14)
-                                    height: dp(14)
+                                    Layout.preferredWidth: dp(16)
+                                    Layout.preferredHeight: dp(16)
                                 }
 
                                 ColumnLayout {
@@ -905,37 +726,249 @@ Page {
                                     Text {
                                         text: name
                                         font.bold: true
-                                        font.pixelSize: dp(12)
+                                        font.pixelSize: dp(13)
                                         color: primary_text
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
 
                                     Text {
-                                        text: pubkey.substring(0, 8)
-                                        font.family: "monospace"
-                                        font.pixelSize: dp(10)
-                                        color: secondary_text
+                                        text: status_message
+                                        visible: status_message.length > 0
+                                        font.pixelSize: dp(11)
+                                        color: muted_text
                                         elide: Text.ElideRight
+                                        maximumLineCount: 1
                                         Layout.fillWidth: true
                                     }
+                                }
+
+                                ToolButton {
+                                    icon.source: mi("ic_more_vert_black_24dp.png")
+                                    icon.width: dp(20)
+                                    icon.height: dp(20)
+                                    Layout.preferredWidth: dp(40)
+                                    Layout.preferredHeight: dp(40)
+                                    onClicked: friendMenu.popup()
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: "#d9cfb6"
+                                visible: index < ToxFriendModel.count - 1
+                            }
+
+                            Menu {
+                                id: friendMenu
+
+                                MenuItem {
+                                    text: "Open chat"
+                                    onTriggered: {
+                                        var pseudo_uid = pubkey.substring(0, 20)
+                                        top_dispatch.uid_selected(pseudo_uid, "clicked")
+                                    }
+                                }
+
+                                MenuItem {
+                                    text: "Copy Tox ID"
+                                    onTriggered: core.copy_to_clipboard(pubkey)
+                                }
+
+                                MenuItem {
+                                    text: "Delete friend…"
+                                    onTriggered: tox_page.openDeleteFriend(name, pubkey)
                                 }
                             }
                         }
                     }
-                }
 
-                Label {
-                    visible: ToxFriendModel.count === 0
-                    text: qsTr("(No friends yet. Add one above.)")
-                    color: secondary_text
-                    font.pixelSize: dp(11)
-                    Layout.alignment: Qt.AlignHCenter
+                    Label {
+                        visible: ToxFriendModel.count === 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: mm(1)
+                        text: "No friends yet. Paste a Tox ID above to add someone."
+                        color: muted_text
+                        font.pixelSize: dp(11)
+                        wrapMode: Text.WordWrap
+                    }
                 }
             }
-        }
 
-    }
+            // ---- profile and settings ----
+
+            CollapsibleSection {
+                Layout.fillWidth: true
+                title: "Profile & settings"
+                subtitle: tox_state.state === "signedin"
+                          ? "Name, status message, picture, auto-away"
+                          : "Sign in to edit your profile and picture"
+
+                Label {
+                    visible: tox_state.state !== "signedin"
+                    Layout.fillWidth: true
+                    text: "Sign in to Tox to edit your profile, picture and auto-away settings."
+                    color: muted_text
+                    font.pixelSize: dp(11)
+                    wrapMode: Text.WordWrap
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: mm(1)
+                    visible: tox_state.state === "signedin"
+
+                    Label {
+                        text: "Name"
+                        font.pixelSize: dp(11)
+                        color: muted_text
+                    }
+
+                    TextFieldX {
+                        id: toxNameInput
+                        placeholder_text: "Your display name"
+                        Layout.fillWidth: true
+                    }
+
+                    Label {
+                        text: "Status message"
+                        font.pixelSize: dp(11)
+                        color: muted_text
+                    }
+
+                    TextFieldX {
+                        id: toxStatusInput
+                        placeholder_text: "What you're up to"
+                        Layout.fillWidth: true
+                    }
+
+                    Button {
+                        text: "Update profile"
+                        Layout.fillWidth: tox_page.compact
+                        enabled: tox_state.state === "signedin" && (toxNameInput.text_input !== tox_page.origName || toxStatusInput.text_input !== tox_page.origStatus)
+                        onClicked: {
+                            core.tox_set_name(toxNameInput.text_input)
+                            core.tox_set_status_message(toxStatusInput.text_input)
+                            tox_page.origName = toxNameInput.text_input
+                            tox_page.origStatus = toxStatusInput.text_input
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: "#d9cfb6"
+                    visible: tox_state.state === "signedin"
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: mm(1)
+                    visible: tox_state.state === "signedin"
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: mm(1)
+
+                        Rectangle {
+                            Layout.preferredWidth: mm(12)
+                            Layout.preferredHeight: mm(12)
+                            radius: width / 2
+                            color: "#d5cdb8"
+                            clip: true
+
+                            Image {
+                                id: toxAvatarImg
+                                anchors.fill: parent
+                                fillMode: Image.PreserveAspectCrop
+                                sourceSize.width: 256
+                                sourceSize.height: 256
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Label {
+                                text: "Profile picture"
+                                font.bold: true
+                                color: primary_text
+                            }
+
+                            Label {
+                                text: "Choose an image to show to your friends."
+                                color: muted_text
+                                font.pixelSize: dp(10)
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                    }
+
+                    ResponsiveRow {
+                        Button {
+                            text: "Set…"
+                            onClicked: avatarFileDialog.open()
+                        }
+
+                        Button {
+                            text: "Remove"
+                            onClicked: core.tox_clear_avatar()
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: "#d9cfb6"
+                    visible: tox_state.state === "signedin"
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: mm(1)
+                    visible: tox_state.state === "signedin"
+
+                    CheckBox {
+                        id: autoAwayCb
+                        Layout.fillWidth: true
+                        text: "Auto-away on inactivity"
+                        checked: core.auto_away_enabled
+                        onCheckedChanged: {
+                            core.auto_away_enabled = checked
+                            core.set_local_setting("auto_away_enabled", checked ? "1" : "0")
+                            if (checked)
+                                core.start_auto_away()
+                            else
+                                core.stop_auto_away()
+                        }
+                    }
+
+                    ComboBox {
+                        id: autoAwayTimeout
+                        Layout.fillWidth: true
+                        model: ["1 min", "2 min", "5 min", "10 min", "15 min", "30 min"]
+                        enabled: tox_state.state === "signedin" && autoAwayCb.checked
+                        onActivated: {
+                            var values = [60, 120, 300, 600, 900, 1800]
+                            core.auto_away_timeout = values[currentIndex]
+                            core.set_local_setting("auto_away_timeout", values[currentIndex].toString())
+                        }
+                    }
+                }
+
+            }
+
+            Item {
+                Layout.fillHeight: true
+            }
+        }
     }
 
     Dialog {
@@ -944,6 +977,7 @@ Page {
         standardButtons: Dialog.Ok | Dialog.Cancel
         modal: true
         anchors.centerIn: Overlay.overlay
+        width: Math.min(Math.max(implicitWidth, mm(70)), Overlay.overlay.width - mm(4))
 
         ColumnLayout {
             spacing: mm(1)
@@ -961,37 +995,28 @@ Page {
                 text: "Also trash all messages with this friend"
                 checked: false
             }
-
-            Label {
-                text: "This will also TRASH all messages with this friend."
-                color: "red"
-                visible: trashMessagesCb.checked
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            }
         }
 
         onOpened: {
-            var f = ToxFriendModel.get(friendList.currentIndex)
-            if(f) {
-                var nm = f.name
-                if(nm === "")
-                    nm = "(no name)"
-                deleteFriendLabel.text = "Delete friend \"" + nm + "\" (" + f.pubkey.substring(0, 8) + ") and remove them from your contact list?"
-            }
+            var nm = tox_page.pendingFriendName
+            if(nm === "")
+                nm = "(no name)"
+            deleteFriendLabel.text = "Delete friend \"" + nm + "\" (" + tox_page.pendingFriendPubkey.substring(0, 8) + ") and remove them from your contact list?"
         }
 
         onAccepted: {
-            var f = ToxFriendModel.get(friendList.currentIndex)
             if(trashMessagesCb.checked)
-                core.trash_messages(f.pubkey.substring(0, 20))
-            core.tox_delete_friend(f.pubkey)
-            friendList.currentIndex = -1
+                core.trash_messages(tox_page.pendingFriendPubkey.substring(0, 20))
+            core.tox_delete_friend(tox_page.pendingFriendPubkey)
+            tox_page.pendingFriendName = ""
+            tox_page.pendingFriendPubkey = ""
             ToxFriendModel.load_friends()
             trashMessagesCb.checked = false
         }
 
         onRejected: {
+            tox_page.pendingFriendName = ""
+            tox_page.pendingFriendPubkey = ""
             trashMessagesCb.checked = false
         }
     }

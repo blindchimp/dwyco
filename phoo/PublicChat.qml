@@ -234,6 +234,19 @@ Page {
             }
 
         }
+
+        // the built-in editing menu is a vertical column that covers the text
+        // area. use a one-row bar above the field instead. opening it from the
+        // requested signal also stops the style's own menu from showing.
+        ContextMenu.menu: null
+        ContextMenu.onRequested: function(position) {
+            editBar.open()
+        }
+        TextEditingBar {
+            id: editBar
+            editor: textField1
+        }
+
         // this is here because on iOS, when you pop this
         // item, the focus stays in here somehow and the keyboard
         // will pop up on the previous screen, wtf.
