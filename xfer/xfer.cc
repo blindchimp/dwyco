@@ -44,6 +44,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <signal.h>
@@ -79,6 +80,7 @@ off_t Start_offset;
 off_t Total_recv;
 off_t Session_recv;
 int Recv_to_null;
+int Using_part;
 
 #define MAXFILESIZE (300 * 1024 * 1024)
 
@@ -149,27 +151,44 @@ vc Server_keys;
 void
 setup_session_key(vc key_material)
 {
-    if(key_material.is_nil())
-        return;
-    udh_init(vcnil);
+    try
+    {
+        if(key_material.is_nil())
+        {
+            dolog("key material nil");
+            throw -1;
+        }
 
-    vcxstream vcx(dwyco_dh_dif, sizeof(dwyco_dh_dif));
-    if(!vcx.open(vcxstream::READABLE))
-        return;
-    if(Server_keys.xfer_in(vcx) < 0)
-        return;
-    vcx.close();
-    // note: i keep going back and forth on the compat between the old
-    // single-key stuff and the new multi-key stuff. since most of the
-    // server stuff still uses the old API, just keep that intact and
-    // avoid the compat hacks in *get_key2. note ca 2024, it is really
-    // unlikely any old messages using the old scheme still exist on the
-    // server, so the compat hack is a bit questionable at this point.
-    vc session_key = dh_store_and_forward_get_key(key_material, Server_keys);
-    ECtx = vclh_encdec_open();
-    DCtx = vclh_encdec_open();
-    vclh_encdec_init_key_ctx(ECtx, session_key, 0);
-    vclh_encdec_init_key_ctx(DCtx, session_key, 0);
+        udh_init(vcnil);
+
+        vcxstream vcx(dwyco_dh_dif, sizeof(dwyco_dh_dif));
+        if(!vcx.open(vcxstream::READABLE))
+            throw -1;
+        if(Server_keys.xfer_in(vcx) < 0)
+            throw -1;
+        vcx.close();
+        // note: i keep going back and forth on the compat between the old
+        // single-key stuff and the new multi-key stuff. since most of the
+        // server stuff still uses the old API, just keep that intact and
+        // avoid the compat hacks in *get_key2. note ca 2024, it is really
+        // unlikely any old messages using the old scheme still exist on the
+        // server, so the compat hack is a bit questionable at this point.
+        vc session_key = dh_store_and_forward_get_key(key_material, Server_keys);
+        if(session_key.is_nil())
+        {
+            dolog("can't get session key");
+            throw -1;
+        }
+        ECtx = vclh_encdec_open();
+        DCtx = vclh_encdec_open();
+        vclh_encdec_init_key_ctx(ECtx, session_key, 0);
+        vclh_encdec_init_key_ctx(DCtx, session_key, 0);
+    }
+    catch (...)
+    {
+        dolog("key setup failed");
+        exit(0);
+    }
 }
 
 
@@ -544,6 +563,11 @@ recv_response(vc sock)
 
         if(resp[0] == vc("file"))
         {
+            if(resp[1].type() != VC_VECTOR)
+            {
+                dolog("bogus response vector");
+                return 0;
+            }
             if(!checkfn(resp[1][0]))
             {
                 dolog("bogus filename2");
@@ -557,10 +581,39 @@ recv_response(vc sock)
             // 2 is session_id, not sure why i put that in
             Client_UID = resp[3];
             Client_MID = resp[4];
-            int fd;
-            if((fd = get_write_locked_fd(PartFilename)) == -1)
+            struct stat st;
+            if(stat((const char *)PartFilename, &st) == 0 &&
+                    st.st_size > (off_t)(long)Filesize)
+            {
+                dolog("part file bigger than filesize");
+                unlink((const char *)PartFilename);
+                unlink((const char *)Filename);
                 return 0;
+            }
+            int fd;
+            if(access((const char *)Filename, F_OK) == 0)
+            {
+                Using_part = 0;
+                if((fd = get_write_locked_fd(Filename)) == -1)
+                    return 0;
+            }
+            else
+            {
+                Using_part = 1;
+                if((fd = get_write_locked_fd(PartFilename)) == -1)
+                    return 0;
+            }
             File = fd;
+
+            if(Start_offset > (off_t)(long)Filesize)
+            {
+                dolog("existing file bigger than filesize");
+                close(File);
+                File = -1;
+                unlink((const char *)PartFilename);
+                unlink((const char *)Filename);
+                return 0;
+            }
 
             if(lseek(File, Start_offset, SEEK_SET) == -1)
                 return 0;
@@ -660,7 +713,10 @@ do_recvfile(vc sock)
         if(!Recv_to_null && write(File, buf, len) != len)
         {
             dolog("disk write failed");
-            unlink(PartFilename);
+            if(Using_part)
+                unlink((const char *)PartFilename);
+            else
+                unlink((const char *)Filename);
             exit(0);
         }
         total += len;
@@ -671,7 +727,7 @@ do_recvfile(vc sock)
     alarm(60);
     if(close(File) != 0)
         done = 0;
-    if(done)
+    if(done && Using_part)
     {
         if(rename((const char *)PartFilename, (const char *)Filename) != 0)
         {
