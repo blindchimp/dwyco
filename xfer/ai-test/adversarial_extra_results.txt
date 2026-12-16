@@ -1,0 +1,77 @@
+=== raw_int_handshake mode=recv4 src=0 crc=None ===
+LOG:
+2026/12/15 22:12:16 - (1844) nil nil nil can't get session key
+2026/12/15 22:12:16 - (1844) nil nil nil key setup failed
+
+=== raw_vec_1nil_handshake mode=recv4 src=0 crc=None ===
+LOG:
+2026/12/15 22:12:16 - (1845) nil nil nil can't get session key
+2026/12/15 22:12:16 - (1845) nil nil nil key setup failed
+
+=== raw_vec_2int_handshake mode=recv4 src=0 crc=None ===
+LOG:
+2026/12/15 22:12:16 - (1846) nil nil nil didn't get sf material
+
+=== raw_vec_2str_handshake mode=recv4 src=0 crc=None ===
+LOG:
+2026/12/15 22:12:16 - (1847) nil nil nil can't get session key
+2026/12/15 22:12:16 - (1847) nil nil nil key setup failed
+
+=== raw_vec_2nil_handshake mode=recv4 src=0 crc=None ===
+LOG:
+2026/12/15 22:12:16 - (1848) nil nil nil can't get session key
+2026/12/15 22:12:16 - (1848) nil nil nil key setup failed
+
+=== raw_empty_str_handshake mode=recv4 src=0 crc=None ===
+LOG:
+2026/12/15 22:12:16 - (1849) nil nil nil can't get session key
+2026/12/15 22:12:16 - (1849) nil nil nil key setup failed
+
+=== recv_resp_file_nil mode=recv4 src=0 crc=0 ===
+LOG:
+2026/12/15 22:12:17 - (1850) nil nil nil bogus response vector
+
+=== recv_resp_file_int mode=recv4 src=0 crc=0 ===
+LOG:
+2026/12/15 22:12:17 - (1852) nil nil nil bogus response vector
+
+=== recv_resp_file_str mode=recv4 src=0 crc=0 ===
+LOG:
+2026/12/15 22:12:17 - (1854) nil nil nil bogus response vector
+
+=== recv_resp_missing_size mode=recv4 src=0 crc=0 ===
+LOG:
+2026/12/15 22:12:17 - (1856) bogus bogus 00000000000000000000.fle got lock
+2026/12/15 22:12:18 - (1856) bogus bogus 00000000000000000000.fle recv fail 0, -1, 0
+2026/12/15 22:12:18 - (1856) bogus bogus 00000000000000000000.fle recv failed
+
+=== recv_resp_missing_uid_mid mode=recv4 src=0 crc=0 ===
+expect_ok: True
+expect_log: recv failed
+LOG:
+2026/12/15 22:12:18 - (1858) nil nil 00000000000000000000.fle got lock
+2026/12/15 22:12:18 - (1858) nil nil 00000000000000000000.fle recv fail 0, -1, 0
+2026/12/15 22:12:18 - (1858) nil nil 00000000000000000000.fle recv failed
+
+=== recv_resp_file_nested_int mode=recv4 src=0 crc=0 ===
+LOG:
+2026/12/15 22:12:18 - (1860) bogus bogus 00000000000000000000.fle got lock
+2026/12/15 22:12:18 - (1860) bogus bogus 00000000000000000000.fle recv fail 0, -1, 100
+2026/12/15 22:12:18 - (1860) bogus bogus 00000000000000000000.fle recv failed
+
+=== recv_resp_empty_nested_vec mode=recv4 src=0 crc=0 ===
+expect_ok: True
+expect_log: bogus filename2
+LOG:
+2026/12/15 22:12:19 - (1862) nil nil nil bogus filename2
+
+=== recv_vec_wrong_first mode=recv4 src=0 crc=0 ===
+=== send_vec_offset_str mode=send3 src=0 crc=0 ===
+=== send_vec_filename_int mode=send3 src=0 crc=0 ===
+=== send_vec_filename_vec mode=send3 src=0 crc=0 ===
+=== send_vec_extra_fields mode=send3 src=0 crc=0 ===
+expect_ok: True
+expect_log: size 8192 off 0
+LOG:
+2026/12/15 22:12:19 - (1876) bogus bogus 00000000000000000000.fle size 8192 off 0
+

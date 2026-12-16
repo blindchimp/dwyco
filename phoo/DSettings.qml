@@ -15,6 +15,28 @@ import QtQuick.Layouts
 Page {
     property int inh_content_warning: 1
     property bool show_warning : false
+    // set while we wait for the server to ack the provisional group leave
+    // before quitting the app during the "obliterate from group" flow.
+    property bool leaving_group_for_obliterate: false
+
+    // the prov-leave command is fire-and-forget in the core (5 second
+    // timeout), but it still needs a trip through service_channels to be
+    // sent. keep the event loop alive until the leave ack arrives; the timer
+    // is a fallback if no ack comes back at all (eg. no network).
+    function finish_group_leave() {
+        leaving_group_for_obliterate = false
+        obliterate_leave_timer.stop()
+        applicationWindow1.expire_immediate = true
+        applicationWindow1.hard_close = true
+        Qt.quit()
+    }
+
+    Timer {
+        id: obliterate_leave_timer
+        interval: 8000
+        repeat: false
+        onTriggered: finish_group_leave()
+    }
 
     // while a modal dialog is up, the page underneath must not react to a
     // drag that starts on the dialog (android otherwise still flicks it).
@@ -306,10 +328,18 @@ Page {
         text: "You are currently in a device group. Leave the group before obliterating."
         informativeText: "Click Yes to leave the group now. The app will quit. When you restart the app, obliterate will be available."
         onYesClicked: {
-            core.start_gj2("", "")
-            applicationWindow1.expire_immediate = true
-            applicationWindow1.hard_close = true
-            Qt.quit()
+            if(core.start_gj2("", "") === 1) {
+                // do NOT quit here: the provisional leave is only queued by
+                // start_gj2, and an immediate Qt.quit() kills the app before
+                // service_channels can send it to the server. wait for the
+                // leave ack (join_result with an empty group name) instead.
+                leaving_group_for_obliterate = true
+                obliterate_leave_timer.start()
+            } else {
+                obliterate_error_dialog.warning = "Unable to leave the device group. Obliterate aborted."
+                obliterate_error_dialog.visible = true
+            }
+            close()
         }
         onNoClicked: {
         }
@@ -352,6 +382,14 @@ Page {
         function onObliterate_error(msg) {
             obliterate_error_dialog.warning = msg
             obliterate_error_dialog.visible = true
+        }
+        function onJoin_result(gname, result) {
+            // an empty group name means the provisional leave was acked
+            // (the core emits join_result("", 1) from leave_ack). the core
+            // also fires this on the command's 5s timeout, which is fine:
+            // the command has then had its chance to go out.
+            if(leaving_group_for_obliterate && gname.length === 0)
+                finish_group_leave()
         }
     }
 

@@ -102,6 +102,9 @@ public:
         m_percent_synced = 0;
         m_group_status = 0;
         m_eager_pull = 0;
+        m_group_private_key_valid = 0;
+        m_sync_schema_mismatch_uids.clear();
+        m_sync_schema_mismatch_count = 0;
         m_any_unviewed = false;
         m_invisible = false;
         m_android_migrate = Android_migrate;
@@ -115,6 +118,7 @@ public:
         m_tox_connected = 0;
         m_tox_self_address = "";
         m_tox_self_name = "";
+        m_tox_reset_error = "";
         m_auto_away_enabled = false;
         m_auto_away_timeout = 300;
         m_is_auto_away = false;
