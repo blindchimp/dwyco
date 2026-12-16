@@ -233,6 +233,7 @@ add_library(cdc32 OBJECT
 	directsend.cpp 
 	msend.cpp 
 	qmsgsql.cpp 
+	aux.cpp 
 	fetch_to_inbox.cpp 
 	sqlbq.cpp 
 	aqext_android.cpp 

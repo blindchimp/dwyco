@@ -893,6 +893,7 @@ MMChannel::send_pull_info(int subchan, sproto *p, const char *ev)
     v[1] = (long)write_fd_offset;
     v[2] = My_UID;
     v[3] = My_MID;
+    v[4] = 1;
 
     int i;
     if((i = tube->send_data(v, subchan)) == SSERR)
@@ -921,12 +922,21 @@ MMChannel::recv_pull_info(int subchan, sproto *p, const char *ev)
     if(v[0] != vc("sfile"))
         return sproto::fail;
 
+    int reset_offset = 0;
+    if(v[1].num_elems() > 2 && v[1][2].type() == VC_INT)
+        reset_offset = (int)v[1][2];
+
     //file_xferchan = i;
     total_got = 0;
     expected_size = (int)v[1][1];
     set_string_id("<<Zap msg recv>>");
     DwString actual_fn = prepend_pfx("xfer", remote_filename);
-    write_fd = fopen(actual_fn.c_str(), "ab");
+    if(reset_offset == 1)
+    {
+        DeleteFile(actual_fn.c_str());
+        write_fd_offset = 0;
+    }
+    write_fd = fopen(actual_fn.c_str(), reset_offset == 1 ? "wb" : "ab");
 
     if(!write_fd || fseeko(write_fd, write_fd_offset, SEEK_SET) != 0)
     {

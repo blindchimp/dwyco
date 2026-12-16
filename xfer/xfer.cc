@@ -81,6 +81,8 @@ off_t Total_recv;
 off_t Session_recv;
 int Recv_to_null;
 int Using_part;
+int Offset_past_eof;
+int Client_can_reset;
 
 #define MAXFILESIZE (300 * 1024 * 1024)
 
@@ -408,6 +410,8 @@ send_request(vc sock, vc filename, int filesize)
     vc v2(VC_VECTOR);
     v2.append(filename);
     v2.append(filesize);
+    if(Offset_past_eof)
+        v2.append(1);
     v.append(v2);
 
     return send_vc(sock, v);
@@ -468,6 +472,8 @@ recv_get_request(vc sock)
         Start_offset = (long)req[1];
         Client_UID = req[2];
         Client_MID = req[3];
+        if(req.num_elems() > 4 && req[4].type() == VC_INT && (int)req[4] == 1)
+            Client_can_reset = 1;
 
         fn = req[0];
     }
@@ -513,7 +519,14 @@ recv_get_request(vc sock)
     {
         sprintf(a, "using size %d instead of %ld", (int)Filesize, Start_offset);
         dolog(a);
-        Start_offset = fs;
+        if(Client_can_reset)
+        {
+            Offset_past_eof = 1;
+            Start_offset = 0;
+            dolog("offset past eof, restarting from 0");
+        }
+        else
+            Start_offset = fs;
     }
 
     sprintf(a, "size %d off %ld", (int)Filesize, Start_offset);

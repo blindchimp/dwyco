@@ -88,6 +88,7 @@ using namespace CryptoPP;
 #include "ssns.h"
 #include "dwyco_rand.h"
 #include "qmsgsql.h"
+#include "aux.h"
 #include "aconn.h"
 #include "ezset.h"
 #include "grpmsg.h"
@@ -539,6 +540,7 @@ init_qmsg()
     Chat_ports = vc(VC_TREE);
 
     init_qmsg_sql();
+    init_aux_db();
     init_group_map();
 
     if(!Pals.is_nil())
@@ -573,6 +575,7 @@ save_qmsg_state()
 void
 exit_qmsg()
 {
+    exit_aux_db();
     exit_qmsg_sql();
     Cur_ignore = vcnil;
     //Session_ignore = vcnil;

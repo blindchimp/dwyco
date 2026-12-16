@@ -362,6 +362,7 @@ using namespace CryptoPP;
 #include "ta.h"
 #include "dwcls_timer.h"
 #include "qmsgsql.h"
+#include "aux.h"
 #include "vcwsock.h"
 //#include "backsql.h"
 #include "grpmsg.h"
@@ -444,6 +445,73 @@ extern int beginning_of_world;
 #undef DWYCO_CRYPTO_PIPELINE
 #endif
 
+static DwVec<vc> Xfer_att_in_progress;
+static const int Xfer_fail_limit = 3;
+
+static int
+xfer_att_in_progress(const vc& att)
+{
+    return Xfer_att_in_progress.contains(att);
+}
+
+static void
+xfer_att_start(const vc& att)
+{
+    if(!att.is_nil() && !Xfer_att_in_progress.contains(att))
+        Xfer_att_in_progress.append(att);
+}
+
+static void
+xfer_att_done(const vc& att)
+{
+    if(att.is_nil())
+        return;
+    int n = Xfer_att_in_progress.num_elems();
+    for(int i = 0; i < n; ++i)
+    {
+        if(Xfer_att_in_progress[i] == att)
+        {
+            Xfer_att_in_progress.del(i);
+            return;
+        }
+    }
+}
+
+static void
+clear_xfer_failure(const vc& att)
+{
+    if(att.is_nil())
+        return;
+    aux_sql_simple("delete from xfer_fail where att = ?1", att);
+}
+
+static void
+track_xfer_failure(const vc& att)
+{
+    if(att.is_nil())
+        return;
+    vc res = aux_sql_simple("select n from xfer_fail where att = ?1", att);
+    int n = 0;
+    int exists = 0;
+    if(!res.is_nil() && res.num_elems() > 0 && res[0][0].type() == VC_INT)
+    {
+        n = (int)res[0][0];
+        exists = 1;
+    }
+    ++n;
+    if(exists)
+        aux_sql_simple("update xfer_fail set n = ?2, last = strftime('%s','now') where att = ?1", att, n);
+    else
+        aux_sql_simple("insert into xfer_fail(att, n, last) values(?1, ?2, strftime('%s','now'))", att, n);
+    if(n >= Xfer_fail_limit)
+    {
+        DwString fn = prepend_pfx("xfer", att);
+        DeleteFile(fn.c_str());
+        clear_xfer_failure(att);
+        GRTLOG("xfer fail limit reached, removed partial %s %d", (const char *)att, n);
+    }
+}
+
 // this class is just a hanging place for holding the
 // context of a server message fetch.
 struct BodyView {
@@ -453,12 +521,14 @@ struct BodyView {
     BodyView ();
     ~BodyView ();
     static DwQueryByMember<BodyView> Bvqbm;
+    void close_xfer_fd(MMChannel *mc);
     ValidPtr vp;
     vc body;
 #ifdef DWYCO_CRYPTO_PIPELINE
     vc dmsg; // decrypted message
 #endif
     vc msg_id;
+    vc att;
     MMChannel *xfer_channel;
     void cancel();
     DwycoMessageDownloadCallback msg_download_callback;
@@ -486,8 +556,19 @@ BodyView::BodyView() :
 
 BodyView::~BodyView()
 {
+    xfer_att_done(att);
     vp.invalidate();
     Bvqbm.del(this);
+}
+
+void
+BodyView::close_xfer_fd(MMChannel *mc)
+{
+    if(mc->write_fd)
+    {
+        fclose(mc->write_fd);
+        mc->write_fd = 0;
+    }
 }
 
 static void get_done(vc m, void *, vc msg_id, ValidPtr vp);
@@ -7838,8 +7919,11 @@ eo_xfer(MMChannel *mc, vc m, void *, ValidPtr vp)
         GRTLOG("no user defined msg_download_callback ", 0, 0);
     }
     q->xfer_channel = 0;
+    xfer_att_done(q->att);
     if(mc->xfer_failed)
     {
+        q->close_xfer_fd(mc);
+        track_xfer_failure(mc->remote_filename);
         //q->MessageBox("Get failed, try again later.");
         if(q->msg_download_callback)
             (*q->msg_download_callback)(q->vp.cookie, DWYCO_MSG_DOWNLOAD_ATTACHMENT_FETCH_FAILED, q->msg_id, q->mdc_arg1);
@@ -7848,6 +7932,7 @@ eo_xfer(MMChannel *mc, vc m, void *, ValidPtr vp)
         delete q;
         return;
     }
+    clear_xfer_failure(mc->remote_filename);
 
 
 #ifdef DWYCO_CRYPTO_PIPELINE
@@ -7944,6 +8029,19 @@ get_done(vc m, void *, vc msg_id, ValidPtr vp)
         delete q;
         return;
     }
+
+    if(xfer_att_in_progress(att))
+    {
+        if(q->msg_download_callback)
+            (*q->msg_download_callback)(q->vp.cookie, DWYCO_MSG_DOWNLOAD_RATHOLED, q->msg_id, q->mdc_arg1);
+        se_emit_msg(SE_MSG_DOWNLOAD_FAILED_PERMANENT_DELETED, q->msg_id, from);
+        dirth_send_ack_get2(My_UID, q->msg_id, QckDone(0, 0));
+        q->cancel();
+        delete q;
+        return;
+    }
+    q->att = att;
+    xfer_att_start(att);
 
 
     if(msg[QQM_BODY_ATTACHMENT_LOCATION].type() != VC_VECTOR)

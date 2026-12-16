@@ -364,6 +364,28 @@ while(t prog(
 	))
 ))
 ''', pre_setup=seed_remote, expect_log='using size 8192 instead of 999999'))
+    reset_out = os.path.join(D, 'reset_out.fle')
+    def seed_remote_reset():
+        seed_remote()
+        if os.path.exists(reset_out):
+            os.unlink(reset_out)
+    r = run_lh('send_offset_beyond_eof_reset', 'send3', r'''
+send-enc(vector(00000000000000000000.fle 999999 a b 1))
+lbind(val recv-dec())
+printl(<val>)
+send-enc(|fileok|)
+lbind(of openfile(reset_out.fle wb))
+while(t prog(
+	lbind(val recv-dec())
+	if(not(<val>) prog(
+		send-enc(frok)
+		break(1)
+	))
+	fputs(<of> <val>)
+))
+''', pre_setup=seed_remote_reset, expect_log='offset past eof, restarting from 0')
+    r['client_note'] = 'reset_file_ok' if os.path.exists(reset_out) and md5(reset_out) == md5(LF) else 'RESET_FILE_MISMATCH'
+    results.append(r)
     results.append(run_lh('send_nonexistent_file', 'send3',
                           'send-enc(vector(00000000000000000000.fle 0 a b))',
                           pre_setup=clean_remote, expect_log='open read locked'))
