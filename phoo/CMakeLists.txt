@@ -7,9 +7,9 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 set(DWYCO_CONFDIR phoo_cmake)
-set(PHOO_VERSION "4.424")
+set(PHOO_VERSION "4.430")
 set(PHOO_VERSION_NAME ${PHOO_VERSION})
-set(PHOO_VERSION_CODE 2000151)
+set(PHOO_VERSION_CODE 2000152)
 set(QT_ANDROID_TARGET_SDK_VERSION 36)
 if (ANDROID)
     include(${ANDROID_SDK_ROOT}/android_openssl/android_openssl.cmake)
@@ -28,6 +28,10 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
     include_directories(../bld/v4lcap)
 endif()
 
+if(DWYCO_TOXCORE)
+    add_compile_definitions(DWYCO_TOXCORE)
+endif()
+
 add_compile_definitions(NO_BUILDTIME)
 add_compile_definitions(BUILDTIME="${PHOO_VERSION}")
 add_compile_definitions($<$<CONFIG:Debug>:DWYCO_DEBUG>)
@@ -35,6 +39,7 @@ add_compile_definitions($<$<CONFIG:Debug>:DWYCO_DEBUG>)
 
 if(APPLE)
 	add_compile_definitions(MAC_CLIENT)
+	#add_compile_definitions(MACOS_EMOJI_CRASH_HACK)
 endif()
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,13 +51,13 @@ find_package(Qt6 REQUIRED COMPONENTS Network)
 #find_package(QT NAMES Qt6 REQUIRED COMPONENTS Multimedia)
 find_package(Qt6 REQUIRED COMPONENTS Multimedia)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui StateMachine QuickControls2 Concurrent MultimediaWidgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui StateMachine QuickControls2 Concurrent MultimediaWidgets Widgets)
 
 # Qt6 BUG in multi-abi android builds: the execute_process thing is only done
 # for the main abi being built. the other 3 abi's end up with empty QT_VERSION
 # strings. so we just hard code it for now.
 if(ANDROID)
-   set(QT_VERSION "6.11.2")
+   set(QT_VERSION "6.12.0")
 else()
 execute_process(COMMAND ${QT_QMAKE_EXECUTABLE} -query QT_VERSION OUTPUT_VARIABLE QT_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
 endif()
@@ -111,18 +116,24 @@ set(SRCS
     callsm.cpp 
     chatlistmodel.cpp 
     dwycoprofilepreviewprovider.cpp 
+    dwyco_tox_avatar_provider.cpp
     convmodel.cpp 
     getinfo.cpp 
     ignoremodel.cpp 
     qlimitedbuffer.cpp 
     resizeimage.cpp 
     simple_user_list.cpp 
-    ctlist.cpp 
-    dwycovideopreviewprovider.cpp  
+    ctlist.cpp
+    dwycovideopreviewprovider.cpp
+    toxfriendmodel.cpp
     syncmodel.cpp
     msgrawmodel.cpp
     msgproxymodel.cpp
 )
+
+if(NOT ANDROID AND NOT IOS)
+    list(APPEND SRCS trayicon.cpp)
+endif()
 
 qt_add_resources(SRCS
     dwyco.qrc
@@ -192,6 +203,7 @@ qt_add_qml_module(phoo
         PicPreview.qml
         SimpleToolbar.qml
         CircularImage2.qml
+        ToxBadge.qml
         CQRes.qml
         ConvToolButton.qml
         MultiSelectToolbar.qml
@@ -199,8 +211,12 @@ qt_add_qml_module(phoo
         DSettings.qml
         FName.qml
         MsgReport.qml
+        FileChip.qml
+        SendProgressOverlay.qml
+        TransferToolButton.qml
         Warning.qml
         TextFieldX.qml
+        TextEditingBar.qml
         VidCamPreview.qml
         CallButtons.qml
         DwycoVidRec.qml
@@ -228,6 +244,10 @@ qt_add_qml_module(phoo
         RestoreAutoBackup.qml
         MessageYN.qml
         SimpleTrashBrowse.qml
+        ToxPage.qml
+        ToxAcct.qml
+        ResponsiveRow.qml
+        CollapsibleSection.qml
         PulseLoader.qml
         MsgViewMenu.qml
         MsgViewMenuTrash.qml
@@ -270,6 +290,7 @@ set_target_properties(phoo PROPERTIES
 )
 
 set(BASELIBS
+    toxd
     cdc32
     vc
     crypto8
@@ -333,18 +354,34 @@ if(UNIX AND NOT ANDROID AND NOT APPLE)
 target_link_libraries(phoo
     PRIVATE
    ${BASELIBS}
-   #-fsanitize=undefined
-   #v4lcap
+   Qt6::Widgets
     -ldl
 )
+if(DWYCO_TOXCORE)
+target_link_libraries(phoo
+    PRIVATE
+   /home/dwight/git/build-toxcore/libtoxcore.a
+   -lsodium
+)
+endif()
 endif()
 
 if(WIN32)
     target_link_libraries(phoo
         PRIVATE
        ${BASELIBS}
+       Qt6::Widgets
        winmm.lib user32.lib kernel32.lib wsock32.lib advapi32.lib ws2_32.lib  iphlpapi.lib psapi.lib
     )
+    if(DWYCO_TOXCORE)
+        target_link_libraries(phoo
+            PRIVATE
+            optimized C:/Users/dwight/c-toxcore/_build/lib/Release/toxcore_static.lib
+            debug C:/Users/dwight/c-toxcore/_build/lib/Debug/toxcore_static.lib
+            optimized C:/Users/dwight/libsodium/bin/x64/Release/v143/static/libsodium.lib
+            debug C:/Users/dwight/libsodium/bin/x64/Debug/v143/static/libsodium.lib
+        )
+    endif()
 target_link_options(phoo PRIVATE binmode.obj)
 endif()
 
@@ -354,8 +391,23 @@ if(APPLE OR IOS)
         PRIVATE
        ${BASELIBS}
        Qt6::Widgets
-
     )
+    if(DWYCO_TOXCORE)
+    if(IOS)
+        # Built from ../c-toxcore by tox-ios.cmake.
+        target_link_libraries(phoo
+            PRIVATE
+           toxcore_static
+           libsodium::libsodium
+        )
+    else()
+        target_link_libraries(phoo
+            PRIVATE
+           /opt/homebrew/lib/libtoxcore.a
+           /opt/homebrew/lib/libsodium.a
+        )
+    endif()
+    endif()
 endif()
 
 include(GNUInstallDirs)

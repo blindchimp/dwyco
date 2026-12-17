@@ -118,6 +118,7 @@ qt_add_executable(CDC-X
 )
 
 set(BASELIBS
+    toxd
     cdc32
     vc
     crypto8
@@ -135,6 +136,7 @@ set(BASELIBS
     uv
     miniupnpc
     Qt6::Widgets
+    jhead
 Qt6::Network
 Qt6::Multimedia
 Qt6::WebEngineCore

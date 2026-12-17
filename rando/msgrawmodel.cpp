@@ -864,12 +864,16 @@ msglist_raw::qd_data ( int r, int role ) const
     {
         return !qsm.is_nil(DWYCO_QM_BODY_ATTACHMENT);
     }
-    // case IS_FILE:
-    // {
-    //     if(!qsm.is_nil(DWYCO_QM_BODY_ATTACHMENT) && !qsm.is_nil(DWYCO_QM_BODY_FILE_ATTACHMENT))
-    //         return 1;
-    //     return 0;
-    // }
+    case IS_FILE:
+    {
+        int is_file;
+        QString local_time;
+        QByteArray full_size;
+        QByteArray pfn;
+        if(!preview_msg_body(qsm, pfn, is_file, full_size, local_time))
+            return 0;
+        return is_file;
+    }
     case DATE_CREATED:
     {
         DWYCO_LIST ba = dwyco_get_body_array(qsm);
@@ -896,7 +900,6 @@ msglist_raw::qd_data ( int r, int role ) const
     case IS_FAVORITE:
     case IS_HIDDEN:
     case IS_UNSEEN:
-    case IS_FILE:
         return 0;
 
     case IS_FORWARDED:
@@ -1358,8 +1361,13 @@ msglist_raw::data ( const QModelIndex & index, int role ) const
         auto mid = m.get<QByteArray>(r, DWYCO_MSG_IDX_MID);
 
         QByteArray h;
+        // fix: returning "" here made "no verdict" look like a verdict to
+        // QML code that checks (REVIEW_RESULTS != "Unknown"), which made the
+        // failed-review icon flash on rows that have no verdict (like
+        // unfetched text msgs). return "Unknown" so no-verdict rows behave
+        // the same as rows with no hash at all.
         if(!att_file_hash(mid, h))
-            return QByteArray("");
+            return QByteArray("Unknown");
         QByteArray l = Hash_to_review.value(h, "Unknown");
         return l;
     }

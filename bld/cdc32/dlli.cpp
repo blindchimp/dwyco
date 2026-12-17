@@ -323,6 +323,8 @@ using namespace CryptoPP;
 #include "autoup.h"
 #include "fnmod.h"
 #include "profiledb.h"
+#include "toxbridge.h"
+#include "toxd_plugin.h"
 #include "callq.h"
 #include "mmcall.h"
 #include "calldll.h"
@@ -898,6 +900,11 @@ DWYCOEXPORT
 void
 dwyco_ezd2(const char *str, int len_str, char **str_out, int *len_out)
 {
+    if(len_str < 8)
+    {
+        *str_out = 0;
+        return;
+    }
     vc key(VC_BSTRING, EZEKEY, 10);
     // hokey, we know the first 8 bytes are iv
     vc iv(VC_BSTRING, str, 8);
@@ -1588,7 +1595,7 @@ dwyco_exit()
 {
     if(!Inited)
         return 1;
-    weekly_trash_empty();
+    debug_trash_empty();
     // just to flush stats
     TRACK_ADD(DLLI_exit, 1);
     dwyco_enable_activity_checking(0, 0, 0);
@@ -2180,6 +2187,7 @@ dwyco_service_channels(int *spin_out)
     poll_pipeline();
 #endif
     handle_deferred_msg_send();
+    tox_bridge_poll();
     se_process();
     crank_activity_timer();
     sync_call_setup();
@@ -3163,6 +3171,9 @@ bounce_mmcall_callback2(MMCall *ammc, int status, void *user_arg, ValidPtr)
     {
     case MMCALL_STARTED:
         dwyco_status = DWYCO_CALLDISP_STARTED;
+        break;
+    case MMCALL_TRYING_SAC:
+        dwyco_status = DWYCO_CALLDISP_TRYING_SAC;
         break;
     case MMCALL_ESTABLISHED:
         dwyco_status = DWYCO_CALLDISP_ESTABLISHED;
@@ -4476,14 +4487,7 @@ extra_get_done_viewer(vc m, void *t, vc vcb, ValidPtr )
     if(vid_empty && img_empty)
     {
         if(!dontsave)
-        {
             save_profile(vcb[1], m[1]);
-            {
-                vc gid = map_uid_to_gid(vcb[1]);
-                if(!gid.is_nil())
-                    save_group_profile(gid, m[1]);
-            }
-        }
         (*cb)(-1, 0, s1, s1.len(), s2, s2.len(), s3, s3.len(), 0, vcb[1], vcb[1].len(), reviewed, regular, t);
         prf_set_cached(vcb[1]);
         return;
@@ -4511,14 +4515,7 @@ extra_get_done_viewer(vc m, void *t, vc vcb, ValidPtr )
     }
     fclose(f);
     if(!dontsave)
-    {
         save_profile(vcb[1], m[1]);
-        {
-            vc gid = map_uid_to_gid(vcb[1]);
-            if(!gid.is_nil())
-                save_group_profile(gid, m[1]);
-        }
-    }
     prf_set_cached(vcb[1]);
     if(SlippyTube::is_dwyco_media(newfn(fn)))
     {
@@ -4684,371 +4681,6 @@ dwyco_get_profile_to_viewer_sync(const char *uid, int len_uid, char **fn_out, in
         return viewid;
     }
     return viewid;
-}
-
-// device-group profile get. this mirrors extra_get_done_viewer, but in
-// addition to saving the fetched profile under the (ephemeral) member uid
-// it also stores it under the device group id (gid), so it is shared by all
-// members of the group. vcb[0] user callback, vcb[1] member uid,
-// vcb[2] group id (gid).
-static
-void
-extra_get_done_group_viewer(vc m, void *t, vc vcb, ValidPtr )
-{
-    DwycoProfileCallback cb = (DwycoProfileCallback)(void *)vcb[0];
-    if(!cb)
-    {
-        GRTLOG("group profile get callback: no user defined callback in place, group profile processing will not happen properly", 0, 0);
-        return;
-    }
-    vc gid = vcb[2];
-    int dontsave = 0;
-    if(m[1].is_nil() || (m[1].type() == VC_STRING && m[1] == vc("ok")))
-    {
-        // server says we have the latest copy of the
-        // profile locally
-        vc prf;
-        // prefer the group profile if we have it locally cached
-        vc gprf;
-        if(!gid.is_nil() && load_group_profile(gid, gprf))
-        {
-            m[1] = gprf;
-            dontsave = 1;
-        }
-        else if(!load_profile(vcb[1], prf))
-        {
-            if(m[1].is_nil())
-                (*cb)(0, m[2], 0, 0, 0, 0, 0, 0, 0, vcb[1], vcb[1].len(), 0, 0, t);
-            else
-                (*cb)(0, "corrupted cache", 0, 0, 0, 0, 0, 0, 0, vcb[1], vcb[1].len(), 0, 0, t);
-            return;
-        }
-        else
-        {
-            if(!m[1].is_nil())
-                prf_set_cached(vcb[1]);
-            dontsave = 1;
-            m[1] = prf;
-        }
-    }
-    else if(m[1].type() != VC_VECTOR)
-    {
-        (*cb)(0, "corrupted msg", 0, 0, 0, 0, 0, 0, 0, vcb[1], vcb[1].len(), 0, 0, t);
-        return;
-    }
-
-    vc ret = m[1];
-    vc pack;
-    vc s1 = "";
-    vc s2 = "";
-    vc s3 = "";
-
-    if(deserialize(ret[PRF_PACK], pack))
-    {
-        s1 = pack[vc("handle")];
-        s2 = pack[vc("desc")];
-        s3 = pack[vc("loc")];
-    }
-    vc vid = ret[PRF_MEDIA];
-    int regular = (int)ret[PRF_REGULAR];
-    int reviewed = (int)ret[PRF_REVIEWED];
-    vc img = ret[PRF_IMAGE];
-
-    int vid_empty = (vid.is_nil() || vid.len() == 0);
-    int img_empty = (img.is_nil() || img.len() == 0);
-
-    if(vid_empty && img_empty)
-    {
-        if(!dontsave)
-        {
-            save_profile(vcb[1], m[1]);
-            if(!gid.is_nil())
-                save_group_profile(gid, m[1]);
-        }
-        (*cb)(-1, 0, s1, s1.len(), s2, s2.len(), s3, s3.len(), 0, vcb[1], vcb[1].len(), reviewed, regular, t);
-        prf_set_cached(vcb[1]);
-        if(!gid.is_nil())
-            prf_group_set_cached(gid);
-        return;
-    }
-
-    vc str_to_dump = vid_empty ? img : vid;
-
-    // use random filename instead of uid (in the past.)
-    // don't think anything relied on uid, and it fails
-    // in cases where multiple viewers are needed on the same
-    // uid.
-    DwString fn = gen_random_filename();
-    fn += vid_empty ? ".fle" : ".dyc";
-    FILE *f = fopen(newfn(fn).c_str(), "wb");
-    if(!f)
-    {
-        (*cb)(-1, 0, s1, s1.len(), s2, s2.len(), s3, s3.len(), 0, vcb[1], vcb[1].len(), reviewed, regular, t);
-        return;
-    }
-    if(fwrite((const char *)str_to_dump, 1, str_to_dump.len(), f) != str_to_dump.len())
-    {
-        fclose(f);
-        (*cb)(-1, 0, s1, s1.len(), s2, s2.len(), s3, s3.len(), 0, vcb[1], vcb[1].len(), reviewed, regular, t);
-        return;
-    }
-    fclose(f);
-    if(!dontsave)
-    {
-        save_profile(vcb[1], m[1]);
-        if(!gid.is_nil())
-            save_group_profile(gid, m[1]);
-    }
-    prf_set_cached(vcb[1]);
-    if(!gid.is_nil())
-        prf_group_set_cached(gid);
-    if(SlippyTube::is_dwyco_media(newfn(fn)))
-    {
-        // create a zap viewer and send that to the callback for them to play
-        int viewid = dwyco_make_zap_view_file(fn.c_str());
-        (*cb)(viewid, 0, s1, s1.len(), s2, s2.len(), s3, s3.len(), newfn(fn).c_str(), vcb[1], vcb[1].len(), reviewed, regular, t);
-
-    }
-    else
-    {
-        // profile might be some kind of other media like a pic
-        // rename to .fle and let callback know
-        (*cb)(-2, 0, s1, s1.len(), s2, s2.len(), s3, s3.len(), newfn(fn).c_str(), vcb[1], vcb[1].len(), reviewed, regular, t);
-    }
-}
-
-DWYCOEXPORT
-int
-dwyco_set_group_profile_from_composer(int compid, const char *txt, int txt_len, DwycoProfileCallback cb, void *arg)
-{
-    ValidPtr p = cookie_to_ptr(compid);
-    if(!p.is_valid())
-    {
-        GRTLOG("set_group_profile_from_composer: bad composer id (%d)", compid, 0);
-        return 0;
-    }
-    TMsgCompose *m = (TMsgCompose *)(void *)p;
-    vc v(VC_VECTOR);
-    v[0] = vc(VC_BSTRING, txt, txt_len);
-    DwString tot;
-    if(m->actual_filename.length() > 0)
-    {
-        FILE *f = fopen(m->actual_filename.c_str(), "rb");
-        if(!f)
-        {
-            GRTLOG("set_group_profile_from_composer: cant open file \"%s\"", m->actual_filename.c_str(), 0);
-            return 0;
-        }
-        while(!feof(f))
-        {
-            char buf[2048];
-            int n;
-            n = fread(buf, 1, sizeof(buf), f);
-            if(n < sizeof(buf) && !feof(f))
-            {
-                GRTLOG("set_group_profile_from_composer: read error on file \"%s\"", m->actual_filename.c_str(), 0);
-                fclose(f);
-                return 0;
-            }
-            DwString a(buf, 0, n);
-            tot += a;
-        }
-        if(tot.length() + v[0].len() > 65000)
-        {
-            GRTLOG("set_group_profile_from_composer: file \"%s\" too big (>65000)", m->actual_filename.c_str(), 0);
-            fclose(f);
-            return 0;
-        }
-        v[1] = vc(VC_BSTRING, tot.c_str(), tot.length());
-        fclose(f);
-    }
-    // compat hack, if this is a file zap, move it to another slot in the
-    // profile command so old software doesn't get confused.
-    if(dwyco_is_file_zap(compid))
-    {
-        v[2] = v[1];
-        v[1] = vcnil;
-    }
-
-    // build the full profile vector, mirroring save_profile's shape.
-    // note: the file-zap compat hack above moves the media to v[2], so
-    // grab it from whichever slot holds it so the group profile stored
-    // locally keeps the image/media.
-    vc prf(VC_VECTOR);
-    prf[PRF_PACK] = v[0];
-    prf[PRF_MEDIA] = v[1].is_nil() ? v[2] : v[1];
-    prf[PRF_CHKSUM] = "";
-    prf[PRF_REVIEWED] = 0;
-    prf[PRF_REGULAR] = 0;
-    prf[PRF_IMAGE] = vcnil;
-
-    vc gid;
-    if(Current_alternate)
-    {
-        gid = Current_alternate->get_gid();
-    }
-
-    // store the singular group profile locally, keyed by gid
-    if(!gid.is_nil())
-        save_group_profile(gid, prf);
-
-    vc vv(VC_VECTOR);
-    vv[0] = vc(VC_INT_DTOR, (vc_int_dtor_fun)0, (void *)cb);
-    vv[1] = My_UID;
-    vv[2] = v;
-    dirth_send_set_info(My_UID, v, QckDone(extra_info_done, arg, vv));
-    return 1;
-}
-
-DWYCOEXPORT
-int
-dwyco_get_group_profile(const char *uid, int len_uid, DwycoProfileCallback cb, void *arg)
-{
-    vc u(VC_BSTRING, uid, len_uid);
-    vc gid = map_uid_to_gid(u);
-    // not in a group, fall back to the individual uid profile
-    if(gid.is_nil())
-        return dwyco_get_profile_to_viewer(uid, len_uid, cb, arg);
-
-    vc vv(VC_VECTOR);
-    vv[0] = vc((long long)cb);
-    vv[1] = u;
-    vv[2] = gid;
-#if 1
-    if(prf_group_already_cached(gid))
-    {
-        vc resp(VC_VECTOR);
-        vc v;
-        v = "ok";
-        resp[0] = v;
-        dirth_q_local_action(resp, QckDone(extra_get_done_group_viewer, arg, vv));
-    }
-    else
-    {
-#endif
-        vc prf;
-        vc cache_check;
-        if(load_group_profile(gid, prf))
-            cache_check = prf[PRF_CHKSUM]; // dwyco/cdcx profile
-        else if(load_profile(u, prf))
-            cache_check = prf[PRF_CHKSUM];
-        dirth_send_get_info(My_UID, u, cache_check, QckDone(extra_get_done_group_viewer, arg, vv));
-#if 1
-    }
-#endif
-    return 1;
-}
-
-static
-int
-get_group_profile_media(vc uid, vc gid, DwString& fn_out)
-{
-    vc prf;
-    if(!load_group_profile(gid, prf))
-        return 0;
-
-    vc ret = prf;
-    vc vid = ret[PRF_MEDIA];
-    vc img = ret[PRF_IMAGE];
-
-    int vid_empty = (vid.is_nil() || vid.len() == 0);
-    int img_empty = (img.is_nil() || img.len() == 0);
-
-    if(vid_empty && img_empty)
-    {
-        return -1;
-    }
-
-    vc str_to_dump = vid_empty ? img : vid;
-
-    DwString fn = gen_random_filename();
-    fn += vid_empty ? ".fle" : ".dyc";
-    FILE *f = fopen(newfn(fn).c_str(), "wb");
-    if(!f)
-    {
-        return 0;
-    }
-    if(fwrite((const char *)str_to_dump, 1, str_to_dump.len(), f) != str_to_dump.len())
-    {
-        fclose(f);
-        return 0;
-    }
-    fclose(f);
-
-    if(SlippyTube::is_dwyco_media(newfn(fn)))
-    {
-        int viewid = dwyco_make_zap_view_file(fn.c_str());
-        return viewid;
-    }
-    else
-    {
-        fn_out = newfn(fn);
-        return -2;
-    }
-
-    return 0;
-}
-
-// NOTE: if this returns -2, you must call dwyco_free_array on the fn_out you get
-
-DWYCOEXPORT
-int
-dwyco_get_group_profile_sync(const char *uid, int len_uid, char **fn_out, int *len_fn_out)
-{
-    vc u(VC_BSTRING, uid, len_uid);
-    vc gid = map_uid_to_gid(u);
-    if(gid.is_nil())
-        return dwyco_get_profile_to_viewer_sync(uid, len_uid, fn_out, len_fn_out);
-
-    int viewid;
-    DwString fn;
-    if(fn_out)
-        *fn_out = 0;
-
-    viewid = get_group_profile_media(u, gid, fn);
-    // either it failed (we don't have it now) or it just doesn't have
-    // any media, in either case, we can't provide a preview
-    if(viewid == 0 || viewid == -1)
-        return viewid;
-    // if it is a pic, just return the filename, they will have to preview
-    // in some client-specific way.
-    //
-    if(viewid == -2)
-    {
-        if(fn_out)
-        {
-            *fn_out = new char[fn.length() + 1];
-            (*fn_out)[fn.length()] = 0;
-            memcpy(*fn_out, fn.c_str(), fn.length());
-            if(len_fn_out)
-                *len_fn_out = fn.length() + 1;
-        }
-        return viewid;
-    }
-    return viewid;
-}
-
-DWYCOEXPORT
-int
-dwyco_get_group_profile_by_name(const char *gname, int len_gname, DwycoProfileCallback cb, void *arg)
-{
-    vc g(VC_BSTRING, gname, len_gname);
-    vc uid_out;
-    if(find_alt_pubkey(g, uid_out).is_nil() || uid_out.is_nil())
-    {
-        // couldn't resolve the group name to a member uid, no profile
-        vc vv(VC_VECTOR);
-        vv[0] = vc((long long)cb);
-        vv[1] = uid_out;
-        vv[2] = vcnil;
-        vc resp(VC_VECTOR);
-        vc v;
-        v = vcnil;
-        resp[0] = v;
-        dirth_q_local_action(resp, QckDone(extra_get_done_group_viewer, arg, vv));
-        return 1;
-    }
-    return dwyco_get_group_profile((const char *)uid_out, uid_out.len(), cb, arg);
 }
 
 static
@@ -5658,6 +5290,32 @@ dwyco_copy_out_qd_file_zap(DWYCO_SAVED_MSG_LIST m, const char *dst_filename)
     return 1;
 }
 
+// note: the size of the local copy of a queued (not yet sent) file
+// attachment. this is just the info that is handy for displaying a
+// "this is a file, this is how big it is" placeholder. returns 0 and
+// sets size_out to 0 if we can't figure it out.
+DWYCOEXPORT
+int
+dwyco_qd_file_zap_size(DWYCO_SAVED_MSG_LIST m, long *size_out)
+{
+    if(size_out == 0)
+        return 0;
+    *size_out = 0;
+    vc& v = *(vc *)m;
+    vc body = v[0];
+    vc attachment = body[QM_BODY_ATTACHMENT];
+    if(attachment.is_nil())
+        return 0;
+    DwString a((const char *)attachment, 0, attachment.len());
+    if(!(a.rfind(".fle") == a.length() - 4 || a.rfind(".dyc") == a.length() - 4))
+        return 0;
+    struct stat s;
+    if(stat(newfn(attachment).c_str(), &s) == -1)
+        return 0;
+    *size_out = (long)s.st_size;
+    return 1;
+}
+
 DWYCOEXPORT
 int
 dwyco_copy_out_file_zap2(const char *msg_id, const char *dst_filename)
@@ -5715,6 +5373,50 @@ dwyco_copy_out_file_zap2(const char *msg_id, const char *dst_filename)
         //DeleteFile(dst_filename);
         return 0;
     }
+    return 1;
+}
+
+// note: the size of the local copy of a saved message's file attachment.
+// this is just the info that is handy for displaying a "this is a file,
+// this is how big it is" placeholder. returns 0 and sets size_out to 0
+// if we can't figure it out.
+DWYCOEXPORT
+int
+dwyco_file_zap_size(const char *msg_id, long *size_out)
+{
+    if(size_out == 0)
+        return 0;
+    *size_out = 0;
+    vc body;
+    vc attachment;
+    vc from;
+    vc iuid;
+
+    body = direct_to_body(msg_id, iuid);
+    if(body.is_nil())
+        return 0;
+
+    from = body[QM_BODY_FROM];
+    attachment = body[QM_BODY_ATTACHMENT];
+    if(attachment.is_nil())
+        return 0;
+    DwString a((const char *)attachment, 0, attachment.len());
+    if(!(a.rfind(".fle") == a.length() - 4 || a.rfind(".dyc") == a.length() - 4))
+        return 0;
+
+    DwString s2;
+    if(body[QM_BODY_SENT].is_nil())
+        s2 = (const char *)to_hex(from);
+    else
+        s2 = (const char *)to_hex(iuid);
+
+    s2 += ".usr" DIRSEPSTR;
+    s2 += attachment;
+
+    struct stat s;
+    if(stat(newfn(s2).c_str(), &s) == -1)
+        return 0;
+    *size_out = (long)s.st_size;
     return 1;
 }
 
@@ -6035,6 +5737,80 @@ dwyco_zap_send6(int compid, const char *uid, int len_uid, const char *text, int 
         return 0; // can't honor no forward with files
     }
     vc vuid = vc(VC_BSTRING, uid, len_uid);
+
+    // route to tox bridge if this is a tox contact
+    if(dwyco::tox_bridge_is_tox_uid(vuid))
+    {
+        // reject dwyco-media (recordings) — only file zaps are sent via tox
+        if(m->user_filename.is_nil() && m->composer && m->actual_filename.length() > 0)
+        {
+            GRTLOG("zap_send: %d rejecting dwyco-media to tox contact", compid, 0);
+            return 0;
+        }
+
+        // For forwarded messages, the composition already carries the
+        // flattened forwarded text in m->msg_text. the `text` argument is
+        // only any extra text supplied by the caller, so combine them so
+        // a tox recipient actually receives the forwarded content instead
+        // of an empty message.
+        DwString send_text;
+        if(m->forward && !m->body_to_forward.is_nil())
+        {
+            DwString s;
+            vc b = m->body_to_forward;
+            int first = 1;
+            while(!b.is_nil() && b.type() == VC_VECTOR)
+            {
+                if(!first)
+                    s += "\r\n---\r\n";
+                first = 0;
+                vc t = b[QM_BODY_NEW_TEXT];
+                if(!t.is_nil())
+                    s += t;
+                if(b[QM_BODY_FORWARDED_BODY].is_nil())
+                    break;
+                b = b[QM_BODY_FORWARDED_BODY];
+            }
+            send_text = s;
+        }
+        if(len_text > 0)
+        {
+            DwString add_text(text, 0, len_text);
+            if(send_text.length() > 0)
+                send_text = add_text + "\r\n---\r\n" + send_text;
+            else
+                send_text = add_text;
+        }
+        vc text_vc(VC_BSTRING, send_text.c_str(), send_text.length());
+        int ret;
+        if(m->actual_filename.length() > 0)
+        {
+            struct stat st;
+            uint64_t fsize = (stat(m->actual_filename.c_str(), &st) == 0)
+                             ? (uint64_t)st.st_size : 0;
+            vc local_mid_out;
+            ret = dwyco::tox_bridge_send_file_message_by_uid(
+                vuid, text_vc,
+                m->user_filename,
+                m->file_basename,
+                m->filehash,
+                fsize,
+                local_mid_out);
+            // bridge owns the file now
+            m->composer = 0;
+        }
+        else
+        {
+            m->composer = 0;
+            ret = dwyco::tox_bridge_send_message_by_uid(vuid, text_vc, 0);
+        }
+        if(pers_id_out)
+            *pers_id_out = "";
+        if(len_pers_id_out)
+            *len_pers_id_out = 0;
+        return ret;
+    }
+
     vc v(VC_VECTOR);
     if(!m->limited_forward)
         v.append(vuid);
@@ -6151,6 +5927,8 @@ int
 dwyco_kill_message(const char *pers_id, int len_pers_id)
 {
     DwString a(pers_id, 0, len_pers_id);
+    if(dwyco::tox_bridge_kill_message(a))
+        return 1;
     if(!is_pers_id(a))
         return 0;
     return kill_message(a);
@@ -6850,6 +6628,17 @@ dwyco_get_qd_messages(DWYCO_QD_MSG_LIST *list_out, const char *uid, int len_uid)
         buid = vc(VC_BSTRING, uid, len_uid);
 
     ret = load_qd_msgs(buid, 0);
+
+    // append tox queued/in-progress/failed messages
+    {
+        vc tox_msgs = tox_queue_get_qd_msgs(buid);
+        int n = tox_msgs.num_elems();
+        for(int i = 0; i < n; ++i)
+            ret.append(tox_msgs[i]);
+    }
+
+    sort_on_time(ret, 2);
+
     *list_out = (DWYCO_QD_MSG_LIST)&ret;
 
 }
@@ -6859,9 +6648,13 @@ int
 dwyco_qd_message_to_body(DWYCO_SAVED_MSG_LIST *list_out, const char *pers_id, int len_pers_id)
 {
     vc pid(VC_BSTRING, pers_id, len_pers_id);
-    if(!is_pers_id((const char *)pid))
-        return 0;
-    vc b = load_qd_to_body(pid);
+    vc b;
+    if(is_pers_id((const char *)pid))
+        b = load_qd_to_body(pid);
+    if(b.is_nil())
+    {
+        b = tox_queue_load_qd_body(pid);
+    }
     if(b.is_nil())
         return 0;
     GRTLOG("qd msg", 0, 0);
@@ -6872,6 +6665,15 @@ dwyco_qd_message_to_body(DWYCO_SAVED_MSG_LIST *list_out, const char *pers_id, in
     return 1;
 }
 
+DWYCOEXPORT
+int
+dwyco_qd_message_is_failed(const char *pers_id, int len_pers_id)
+{
+    DwString a(pers_id, 0, len_pers_id);
+    if(fn_extension(a) == ".q")
+        return 0;
+    return tox_queue_is_failed(pers_id, len_pers_id);
+}
 
 DWYCOEXPORT
 int
@@ -6978,11 +6780,39 @@ dwyco_get_group_status(DWYCO_LIST *list_out)
         vc gname = Current_alternate->alt_name();
         r[GS_GNAME] = gname;
         r[GS_VALID] = DH_alternate::has_private_key(gname);
+        vc gin = sql_run_sql("select count(*) from gi");
+        int global_n;
+        if(gin.is_nil())
+            global_n = 1;
+        else
+        {
+            global_n = int(gin[0][0]);
+        }
+
+        vc lin = sql_run_sql("select count(*) from msg_idx");
+        int local_n;
+        if(lin.is_nil())
+            local_n = 1;
+        else
+            local_n = int(lin[0][0]);
+
+        // this is needed because there are cases where our global index size will be less
+        // than our local index size. this happens when a new group member enters with a bunch
+        // of items that have tombstones already owned by the rest of the group. this causes
+        // a bunch of the new member's items to be deleted, and this will not be in gi, but will
+        // be in msg_idx until the deletes are fully processed.
+
+        if(global_n < local_n || global_n == 0)
+            r[GS_PERCENT_SYNCED] = 100;
+        else
+            r[GS_PERCENT_SYNCED] = (local_n * 100) / global_n;
+#if 0
         vc res = sql_run_sql("select (count(*) * 100) / (select count(*) from gi) from msg_idx");
         if(res.is_nil())
             r[GS_PERCENT_SYNCED] = 0;
         else
             r[GS_PERCENT_SYNCED] = res[0][0];
+#endif
         r[GS_IN_PROGRESS] = 0;
 
     }
@@ -8448,6 +8278,20 @@ dwyco_mid_has_tag(const char *mid, const char *tag)
 
 DWYCOEXPORT
 int
+dwyco_get_mid_tag_payload(const char *mid, const char *tag, DWYCO_LIST *payload_out)
+{
+    if(!payload_out || !mid || !*mid || !tag || !*tag)
+        return 0;
+    vc res = sql_get_tag_payload(vc(mid), vc(tag));
+    vc v(VC_VECTOR);
+    v[0] = res;
+    *payload_out = dwyco_list_from_vc(v);
+    return 1;
+}
+
+
+DWYCOEXPORT
+int
 dwyco_uid_has_tag(const char *uid, int len_uid, const char *tag)
 {
     vc buid(VC_BSTRING, uid, len_uid);
@@ -8729,6 +8573,105 @@ dwyco_uid_to_info(const char *uid, int len_uid, int* cant_resolve_now_out)
     if(cant_resolve_now_out)
         *cant_resolve_now_out = 0;
     vc buid(VC_BSTRING, uid, len_uid);
+
+    // If this is a tox pseudo_uid, return info from local friend cache
+    // without hitting any dwyco servers or profile DB
+    // If the user is not in the friend cache (or has no cached name),
+    // fall through to session_infos / CRDT tag fallbacks below.
+    if(dwyco::tox_bridge_is_tox_uid(buid))
+    {
+        vc fl = dwyco::tox_bridge_get_friend_list_vc();
+        vc name;
+        if(!fl.is_nil())
+        {
+            int n = fl.num_elems();
+            for(int i = 0; i < n; ++i)
+            {
+                vc entry = fl[i];
+                vc pubkey;
+                if(entry.find("pubkey", pubkey))
+                {
+                    vc pseudo = dwyco::tox_pubkey_to_pseudo_uid(pubkey);
+                    if(pseudo == buid)
+                    {
+                        entry.find("name", name);
+                        if(!name.is_nil() && name != vc(""))
+                        {
+                            Session_infos.add_kv(pseudo, dwyco::make_tox_info_vec(pseudo, name));
+                            vc v(VC_VECTOR);
+                            v.append(name);
+                            v.append("");
+                            v.append("");
+                            v.append(0);
+                            v.append(0);
+                            v.append("");
+                            vc v1(VC_VECTOR);
+                            v1[0] = v;
+                            return dwyco_list_from_vc(v1);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // Local tox self identity: resolve to its cached/live name instead of
+    // falling through to the profile DB / server lookup.
+    if(dwyco::tox_bridge_is_tox_uid(buid))
+    {
+        vc self_pseudo = dwyco::tox_bridge_get_pubkey();
+        if(!self_pseudo.is_nil())
+            self_pseudo = dwyco::tox_pubkey_to_pseudo_uid(self_pseudo);
+        else
+            self_pseudo = get_settings_value("tox/self_pseudo");
+        if(!self_pseudo.is_nil() && self_pseudo == buid)
+        {
+            vc name = dwyco::tox_bridge_get_name();
+            if(name.is_nil() || name == vc(""))
+                name = get_settings_value("tox/self_name");
+            if(name.is_nil() || name == vc(""))
+                name = to_hex(buid);
+            Session_infos.add_kv(buid, dwyco::make_tox_info_vec(buid, name));
+            vc v(VC_VECTOR);
+            v.append(name);
+            v.append("");
+            v.append("");
+            v.append(0);
+            v.append(0);
+            v.append("");
+            vc v1(VC_VECTOR);
+            v1[0] = v;
+            return dwyco_list_from_vc(v1);
+        }
+    }
+
+    // Fallback for tox friend info synced via CRDT tags
+    // (clients without tox enabled)
+    {
+        vc name;
+        if(sql_is_initialized() && sql_mid_has_tag(to_hex(buid), "_tox_friend"))
+        {
+            // note: the mid is hex(pseudo_uid), the friend's display name
+            // rides along in the tag payload.
+            name = sql_get_tag_payload(to_hex(buid), "_tox_friend");
+            if(!name.is_nil() && name != vc(""))
+                Session_infos.add_kv(buid, dwyco::make_tox_info_vec(buid, name));
+            else
+                name = to_hex(buid);
+            vc v(VC_VECTOR);
+            v.append(name);
+            v.append("");
+            v.append("");
+            v.append(0);
+            v.append(0);
+            v.append("");
+            vc v1(VC_VECTOR);
+            v1[0] = v;
+            return dwyco_list_from_vc(v1);
+        }
+    }
+
     // note: have to think about this. it might be
     // too expensive on mobile if you have lots of
     // profiles. maybe need to just limit it to
@@ -8743,36 +8686,8 @@ dwyco_uid_to_info(const char *uid, int len_uid, int* cant_resolve_now_out)
     v.append(ai[2]);
     v.append(ai[1]);
 
-    // for a uid that is part of a device group, prefer the singular
-    // group profile over the member uid's own profile, so the displayed
-    // handle/desc/loc don't depend on which ephemeral uid you're viewing.
-    vc gid = map_uid_to_gid(buid);
-    vc prf(VC_VECTOR);
-    vc pack;
-    if(!gid.is_nil() && load_group_profile(gid, prf))
-    {
-        if(deserialize(prf[PRF_PACK], pack))
-        {
-            v[0] = pack[vc("handle")];
-            v[1] = pack[vc("loc")];
-            v[2] = pack[vc("desc")];
-        }
-    }
-    else if(load_profile(buid, prf))
-    {
-        if(deserialize(prf[PRF_PACK], pack))
-        {
-            v[0] = pack[vc("handle")];
-            v[1] = pack[vc("loc")];
-            v[2] = pack[vc("desc")];
-        }
-    }
-    else
-    {
-        prf = vc(VC_VECTOR);
-    }
-
-    if(prf.type() == VC_VECTOR && prf.num_elems() > PRF_REGULAR)
+    vc prf;
+    if(load_profile(buid, prf))
     {
         v.append(prf[PRF_REVIEWED]);
         v.append(prf[PRF_REGULAR]);
@@ -9484,19 +9399,19 @@ dwyco_create_backup(int days_to_run, int days_to_rebuild)
     int du = desktop_days_since_last_backup();
     if(du == -1)
     {
-        desktop_backup();
+        unified_backup("bun.sql", 1, 0);
         return 1;
     }
     int dr = desktop_days_since_backup_created();
     if(dr == -1 || dr >= days_to_rebuild)
     {
         dwyco_remove_backup();
-        desktop_backup();
+        unified_backup("bun.sql", 1, 0);
         return 1;
     }
     if(du < days_to_run)
         return 0;
-    desktop_backup();
+    unified_backup("bun.sql", 1, 0);
     return 1;
 }
 
@@ -9607,7 +9522,13 @@ dwyco_restore_from_backup(const char *bu_fn, int msgs_only)
 {
     if(Current_alternate)
         return 0;
-    if(!restore_msgs(bu_fn, msgs_only))
+
+    // the user is selecting a file from their filesystem to restore
+    // so don't apply fnmod stuff. this is for cdc-x, which does a
+    // copy out to the users local directory, which they have to
+    // manage themselves. contrast to android, where the backup is
+    // created in a standard place, then google backs it up automatically.
+    if(!restore_msgs(bu_fn, 1, msgs_only))
         return 0;
 
     special_backup_bailout();
@@ -9639,7 +9560,8 @@ dwyco_restore_android_backup()
 {
     if(Current_alternate)
         return 0;
-    if(!android_restore_msgs())
+    // find the backup file in a standard place, so apply fnmod tweaks.
+    if(!restore_msgs("aback.sql", 0, 1))
         return 0;
     special_backup_bailout();
     return 1;
@@ -9939,6 +9861,543 @@ map_external_gv(ValidPtr , int )
 void
 set_audio_status(int)
 {
+}
+
+DWYCOEXPORT
+int
+dwyco_enable_tox(const char *tox_save_file)
+{
+    return dwyco::tox_bridge_init(tox_save_file);
+}
+
+DWYCOEXPORT
+int
+dwyco_disable_tox()
+{
+    dwyco::tox_bridge_shutdown();
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_needs_password()
+{
+    return dwyco::tox_bridge_needs_password() ? 1 : 0;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_unlock(const char *pw, int pw_len)
+{
+    return dwyco::tox_bridge_unlock((const uint8_t *)pw, pw_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_set_profile_password(const char *pw, int pw_len)
+{
+    return dwyco::tox_bridge_set_password((const uint8_t *)pw, pw_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_has_profile_password()
+{
+    return dwyco::tox_bridge_has_password() ? 1 : 0;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_check_password(const char *pw, int pw_len)
+{
+    return dwyco::tox_bridge_check_password((const uint8_t *)pw, pw_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_file_is_encrypted(const char *path)
+{
+    return dwyco::tox_bridge_file_is_encrypted(path);
+}
+
+DWYCOEXPORT
+int
+dwyco_import_tox_profile(const char *src_path, const char *src_pw, int src_pw_len,
+                         int make_backup, char *err_buf, int err_buf_len)
+{
+    return dwyco::tox_bridge_load_from_file(src_path, (const uint8_t *)src_pw, src_pw_len,
+                                            make_backup, err_buf, err_buf_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_peek_pubkey_from_file(const char *path, const char *pw, int pw_len,
+                                char **pubkey_out, int *pubkey_len_out)
+{
+    vc pk;
+    const char *p = (path && path[0]) ? path : 0;
+    const uint8_t *pwp = (const uint8_t *)pw;
+    if(!dwyco::tox_bridge_peek_pubkey_from_file(p, pwp, pw_len, pk))
+    {
+        *pubkey_out = 0;
+        *pubkey_len_out = 0;
+        return 0;
+    }
+    *pubkey_len_out = (int)pk.len();
+    *pubkey_out = (char *)malloc((size_t)pk.len());
+    memcpy(*pubkey_out, (const char *)pk, (size_t)pk.len());
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_export_profile(const char *dst_path, char *err_buf, int err_buf_len)
+{
+    return dwyco::tox_bridge_export_profile(dst_path, err_buf, err_buf_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_publish_save()
+{
+    return dwyco::tox_bridge_publish_save();
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_list_saves(DWYCO_LIST *list_out)
+{
+    if(!list_out)
+        return 0;
+    vc saves = dwyco::tox_bridge_list_saves();
+    if(saves.is_nil())
+        return 0;
+    // widen the bridge rows into the documented columns. the bridge already
+    // resolved the encryption flag and the dwyco-side name while it had the
+    // winning tag payload in hand, so nothing here needs to re-read it.
+    vc out(VC_VECTOR);
+    for(int i = 0; i < saves.num_elems(); ++i)
+    {
+        const vc &r = saves[i];
+        if(r.num_elems() < 3)
+            continue;
+        vc row(VC_VECTOR);
+        for(int j = 0; j < r.num_elems(); ++j)
+            row.append(r[j]);
+        // pad out to the documented column count so callers can index blindly.
+        while(row.num_elems() < 5)
+            row.append(vcnil);
+        out.append(row);
+    }
+    *list_out = dwyco_list_from_vc(out);
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_compare_saves(DWYCO_LIST *list_out)
+{
+    if(!list_out)
+        return 0;
+    vc st = dwyco::tox_bridge_compare_saves();
+    if(st.is_nil())
+        return 0;
+    // flatten the difference list into columns. the vector api has no nested
+    // rows, so each difference becomes three columns (kind, who, detail) after
+    // the fixed header columns. empty values keep the column count aligned
+    // with the difference count.
+    int ndiffs = 0;
+    if(st.num_elems() >= 2)
+        ndiffs = st[1].num_elems();
+
+    vc row(VC_VECTOR);
+    row.append(st[0]);                       // state
+    row.append(vc((long)ndiffs));            // difference count
+    row.append(st.num_elems() >= 3 ? st[2] : vcnil);   // mid
+    for(int i = 0; i < ndiffs; ++i)
+    {
+        const vc &d = st[1][i];
+        row.append(d.num_elems() > 0 ? d[0] : vcnil);
+        row.append(d.num_elems() > 1 ? d[1] : vcnil);
+        row.append(d.num_elems() > 2 ? d[2] : vcnil);
+    }
+    vc v(VC_VECTOR);
+    v.append(row);
+    *list_out = dwyco_list_from_vc(v);
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_name_for_pubkey(const char *pub_hex, int pub_hex_len,
+                          char **name_out, int *name_len_out)
+{
+    if(!name_out || !name_len_out)
+        return 0;
+    *name_out = 0;
+    *name_len_out = 0;
+    if(!pub_hex || pub_hex_len <= 0)
+        return 0;
+    vc hex(pub_hex, (long)pub_hex_len);
+    vc nm = dwyco::tox_bridge_name_for_pubkey_hex(hex);
+    if(nm.is_nil() || nm.len() <= 0)
+        return 0;
+    *name_len_out = (int)nm.len();
+    *name_out = (char *)malloc((size_t)nm.len());
+    memcpy(*name_out, (const char *)nm, (size_t)nm.len());
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_select_save(const char *mid_hex, int mid_hex_len, char *err_buf, int err_buf_len)
+{
+    if(!mid_hex || mid_hex_len <= 0)
+    {
+        if(err_buf && err_buf_len > 0)
+            snprintf(err_buf, (size_t)err_buf_len, "no identity given");
+        return 0;
+    }
+    vc mid(VC_BSTRING, mid_hex, (long)mid_hex_len);
+    return dwyco::tox_bridge_select_save(mid, err_buf, err_buf_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_claimant(const char *pub_hex, int pub_hex_len, DWYCO_LIST *list_out)
+{
+    if(!list_out || !pub_hex || pub_hex_len <= 0)
+        return 0;
+    vc who = dwyco::tox_bridge_claimant(vc(VC_BSTRING, pub_hex, (long)pub_hex_len));
+    if(who.is_nil())
+        return 0;
+    // note: must be a 2-d vector (a vector of row vectors), not a 1-d one.
+    // dwyco_list_get walks the column name on top of the row, so a 1-d
+    // vector makes it bail out with an empty value while still returning
+    // success.
+    vc row(VC_VECTOR);
+    row.append(who);
+    vc v(VC_VECTOR);
+    v.append(row);
+    *list_out = dwyco_list_from_vc(v);
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_depublish_save(const char *mid_hex, int mid_hex_len)
+{
+    if(!mid_hex || mid_hex_len <= 0)
+        return 0;
+    vc mid(VC_BSTRING, mid_hex, (long)mid_hex_len);
+    return dwyco::tox_bridge_depublish_save(mid);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_reset_identity(char *err_buf, int err_buf_len)
+{
+    return dwyco::tox_bridge_reset_identity(err_buf, err_buf_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_factory_reset(char *err_buf, int err_buf_len)
+{
+    return dwyco::tox_bridge_factory_reset(err_buf, err_buf_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_save_exists()
+{
+    return dwyco::tox_bridge_save_exists();
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_save_is_encrypted()
+{
+    return dwyco::tox_bridge_save_is_encrypted();
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_set_save_password(const char *old_pw, int old_pw_len,
+                            const char *new_pw, int new_pw_len,
+                            char *err_buf, int err_buf_len)
+{
+    return dwyco::tox_bridge_set_file_password((const uint8_t *)old_pw, old_pw_len,
+                                               (const uint8_t *)new_pw, new_pw_len,
+                                               err_buf, err_buf_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_self_public_key(char **out, int *len_out)
+{
+    return dwyco::tox_bridge_get_self_public_key(out, len_out);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_self_address(char **out, int *len_out)
+{
+    vc addr = dwyco::tox_bridge_get_address();
+    if(addr.is_nil())
+        return 0;
+    if(out)
+    {
+        *out = new char[addr.len()];
+        memcpy(*out, (const char *)addr, addr.len());
+    }
+    if(len_out)
+        *len_out = addr.len();
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_is_tox_uid(const char *uid, int len_uid)
+{
+    return dwyco::tox_bridge_is_tox_uid(vc(VC_BSTRING, uid, len_uid)) ? 1 : 0;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_add_friend(const char *addr, int addr_len, const char *msg)
+{
+    vc addr_vc(VC_BSTRING, addr, (long)addr_len);
+    vc msg_vc(VC_STRING, msg);
+    if(addr_len >= 32)
+    {
+        vc pubkey(VC_BSTRING, addr, 32);
+        dwyco::tox_bridge_friend_delete_by_pubkey(pubkey);
+    }
+    return dwyco::tox_bridge_friend_add(addr_vc, msg_vc);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_accept_friend_request(const char *pubkey, int pubkey_len)
+{
+    vc pk(VC_BSTRING, pubkey, (long)pubkey_len);
+    return dwyco::tox_bridge_friend_add_norequest(pk);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_friend_list(DWYCO_LIST *list_out)
+{
+    vc fl = dwyco::tox_bridge_get_friend_list_vc();
+    if(fl.is_nil())
+        return 0;
+    if(list_out)
+        *list_out = (DWYCO_LIST)new vc(fl);
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_friends_model(DWYCO_TOX_FRIENDS_MODEL *list_out)
+{
+    dwyco::tox_bridge_rebuild_friend_cache();
+    vc fl = dwyco::tox_bridge_get_friend_list_vc();
+    if(fl.is_nil())
+        return 0;
+    vc result(VC_VECTOR);
+    int n = fl.num_elems();
+    for(int i = 0; i < n; ++i)
+    {
+        vc entry = fl[i];
+        vc row(VC_VECTOR);
+        vc tmp;
+        row.append(entry.find("friend_number", tmp) ? tmp : vc(0));
+        row.append(entry.find("pubkey", tmp) ? tmp : vc(""));
+        row.append(entry.find("name", tmp) ? tmp : vc(""));
+        row.append(entry.find("status", tmp) ? tmp : vc(""));
+        row.append(entry.find("user_status", tmp) ? tmp : vc("none"));
+        row.append(entry.find("status_message", tmp) ? tmp : vc(""));
+        result.append(row);
+    }
+    if(list_out)
+        *list_out = (DWYCO_TOX_FRIENDS_MODEL)new vc(result);
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_delete_friend(const char *pubkey, int pubkey_len)
+{
+    vc pk(VC_BSTRING, pubkey, (long)pubkey_len);
+    return dwyco::tox_bridge_friend_delete_by_pubkey(pk);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_delete_friend_by_uid(const char *uid, int len_uid)
+{
+    vc puid(VC_BSTRING, uid, (long)len_uid);
+    return dwyco::tox_bridge_friend_delete_by_uid(puid);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_set_typing(const char *pseudo_uid, int pseudo_uid_len, int typing)
+{
+    vc puid(VC_BSTRING, pseudo_uid, (long)pseudo_uid_len);
+    return dwyco::tox_bridge_set_typing_by_uid(puid, typing);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_set_name(const char *name, int name_len)
+{
+    return dwyco::tox_bridge_set_name(name, name_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_set_status_message(const char *msg, int msg_len)
+{
+    return dwyco::tox_bridge_set_status_message(msg, msg_len);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_name(char **out, int *len_out)
+{
+    vc name = dwyco::tox_bridge_get_name();
+    if(name.is_nil())
+        return 0;
+    if(out)
+    {
+        *out = new char[name.len()];
+        memcpy(*out, (const char *)name, name.len());
+    }
+    if(len_out)
+        *len_out = name.len();
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_status_message(char **out, int *len_out)
+{
+    vc msg = dwyco::tox_bridge_get_status_message();
+    if(msg.is_nil())
+        return 0;
+    if(out)
+    {
+        *out = new char[msg.len()];
+        memcpy(*out, (const char *)msg, msg.len());
+    }
+    if(len_out)
+        *len_out = msg.len();
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_set_user_status(const char *status)
+{
+    return dwyco::tox_bridge_set_user_status(status);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_user_status(char **out, int *len_out)
+{
+    vc status = dwyco::tox_bridge_get_user_status();
+    if(status.is_nil())
+        return 0;
+    if(out)
+    {
+        *out = new char[status.len()];
+        memcpy(*out, (const char *)status, status.len());
+    }
+    if(len_out)
+        *len_out = status.len();
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_avatar(const char *pseudo_uid, int pseudo_uid_len, char **out, int *len_out)
+{
+    vc puid(VC_BSTRING, pseudo_uid, (long)pseudo_uid_len);
+    vc data;
+    if(!dwyco::tox_bridge_get_avatar(puid, data))
+        return 0;
+    if(data.is_nil())
+        return 0;
+    if(out)
+    {
+        *out = new char[data.len()];
+        memcpy(*out, (const char *)data, data.len());
+    }
+    if(len_out)
+        *len_out = data.len();
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_set_avatar(const char *data, int data_len)
+{
+    if(!data || data_len <= 0)
+        return 0;
+    vc avatar(VC_BSTRING, data, (long)data_len);
+    return dwyco::tox_bridge_set_avatar(avatar);
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_clear_avatar()
+{
+    dwyco::tox_bridge_clear_avatar();
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_uid_is_tox_friend(const char *uid, int len_uid)
+{
+    vc buid(VC_BSTRING, uid, len_uid);
+    // note: the mid of a "_tox_friend" tag is just hex(pseudo_uid)
+    if(!sql_is_initialized())
+        return 0;
+    return sql_mid_has_tag(to_hex(buid), "_tox_friend");
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_get_device_uid(char **out, int *len_out)
+{
+    vc mids = sql_get_tagged_mids2("_tox_device");
+    if(mids.num_elems() == 0)
+        return 0;
+    vc hex_uid = mids[0][0];
+    vc uid = from_hex(hex_uid);
+    if(out)
+    {
+        *out = new char[uid.len()];
+        memcpy(*out, (const char *)uid, uid.len());
+    }
+    if(len_out)
+        *len_out = uid.len();
+    return 1;
+}
+
+DWYCOEXPORT
+int
+dwyco_tox_available()
+{
+#ifdef DWYCO_TOXCORE
+    return 1;
+#else
+    return 0;
+#endif
 }
 
 void

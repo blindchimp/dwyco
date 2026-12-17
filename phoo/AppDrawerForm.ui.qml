@@ -25,6 +25,7 @@ Pane {
     property alias browse_tags_button: browse_tags_button
     property alias browse_hidden_button: browse_hidden_button
     property alias link_dev_button: link_dev_button
+    property alias tox_button: tox_button
     property real ctrl_pad: 4
     property alias circularImage: circularImage
     property alias text1: text1
@@ -184,12 +185,21 @@ Pane {
         //        }
         ItemDelegate {
             id: link_dev_button
-            text: qsTr("Link other device")
+            text: core.sync_schema_mismatch_count > 0 ? "  " + qsTr("Link other device") : qsTr("Link other device")
             bottomPadding: ctrl_pad
             topPadding: ctrl_pad
             padding: ctrl_pad
             //visible: false
             Layout.fillWidth: true
+            Text {
+                text: "!"
+                color: "red"
+                font.bold: true
+                anchors.left: parent.left
+                anchors.leftMargin: ctrl_pad
+                anchors.verticalCenter: parent.verticalCenter
+                visible: core.sync_schema_mismatch_count > 0
+            }
         }
         ItemDelegate {
             id: vid_preview_button
@@ -198,6 +208,16 @@ Pane {
             topPadding: ctrl_pad
             padding: ctrl_pad
             //visible: false
+            Layout.fillWidth: true
+        }
+
+        ItemDelegate {
+            id: tox_button
+            text: qsTr("Tox")
+            visible: core.tox_available
+            bottomPadding: ctrl_pad
+            topPadding: ctrl_pad
+            padding: ctrl_pad
             Layout.fillWidth: true
         }
 

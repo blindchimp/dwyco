@@ -145,10 +145,10 @@ ApplicationWindow {
     // SafeArea attached type (qt 6.9+) reflects the window insets reported by
     // the platform, and reports zero on desktop and once an ancestor has laid
     // out its children inside the safe area.
-    property real safeTop: is_mobile ? contentItem.SafeArea.margins.top : 0
-    property real safeBottom: is_mobile ? contentItem.SafeArea.margins.bottom : 0
-    property real safeLeft: is_mobile ? contentItem.SafeArea.margins.left : 0
-    property real safeRight: is_mobile ? contentItem.SafeArea.margins.right : 0
+    property real safeTop: is_mobile && contentItem && contentItem.parent ? contentItem.parent.SafeArea.margins.top : 0
+    property real safeBottom: is_mobile && contentItem && contentItem.parent ? contentItem.parent.SafeArea.margins.bottom : 0
+    property real safeLeft: is_mobile && contentItem && contentItem.parent ? contentItem.parent.SafeArea.margins.left : 0
+    property real safeRight: is_mobile && contentItem && contentItem.parent ? contentItem.parent.SafeArea.margins.right : 0
 
     is_mobile: {return Qt.platform.os === "android" || Qt.platform.os === "ios"}
 
@@ -682,12 +682,15 @@ ApplicationWindow {
             }
         }
 
-        onMsg_send_status: (pers_id, status, recipient) => {
+        onMsg_send_status: (status, recipient, pers_id) => {
             console.log(pers_id, status, recipient)
             //hwtext.text = status
-            if(status == DwycoCore.MSG_SEND_SUCCESS) {
+            if(status === DwycoCore.MSG_SEND_START ||
+                    status === DwycoCore.MSG_SEND_FAIL ||
+                    status === DwycoCore.MSG_SEND_CANCELED ||
+                    status === DwycoCore.MSG_SEND_SUCCESS) {
                 //sound_sent.play()
-                if(themsglist.uid == recipient) {
+                if(recipient === "" || themsglist.uid === recipient) {
                     themsglist.reload_model()
 
                 }

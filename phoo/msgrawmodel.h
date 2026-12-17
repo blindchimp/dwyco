@@ -9,6 +9,7 @@
 #ifndef MSGRAWMODEL_H
 #define MSGRAWMODEL_H
 #include <QAbstractListModel>
+#include <QMap>
 #include "QQmlVarPropertyHelpers.h"
 #include "dlli.h"
 
@@ -51,6 +52,11 @@ public:
         FETCH_STATE,
         ATTACHMENT_PERCENT,
         ASSOC_UID, // who the message is from (or to, if sent msg)
+        IS_FAILED,
+        TOX_MID_NAME, // display name of the tox account that handled this message
+        FILE_NAME, // original filename of a user file attachment, "" otherwise
+        FILE_SIZE, // size in bytes of the local copy of a user file attachment, 0 if unknown
+        IS_IMAGE_FILE, // 1 if FILE_NAME is a file type we know how to make a preview for
     };
 
     int rowCount ( const QModelIndex & parent = QModelIndex() ) const;
@@ -69,6 +75,8 @@ public slots:
     void msg_recv_status(int cmd, const QString& mid, const QString& huid);
     void mid_tag_changed(QString mid);
     void msg_recv_progress(QString mid, QString huid, QString msg, int percent);
+    void msg_send_progress(QString mid, QString huid, QString msg, int percent);
+    void msg_send_status(int cmd, QString huid, QString mid);
     void invalidate_mid(const QByteArray& mid, const QString& huid);
     void invalidate_mid_or_reload(const QByteArray& mid, const QString& huid);
 
@@ -86,6 +94,7 @@ private:
     int count_msg_idx;
     int count_qd_msgs;
     int count_inbox_msgs;
+    QMap<QByteArray, int> Send_to_percent;
 
     QVariant qd_data (int r, int role = Qt::DisplayRole ) const;
     QVariant inbox_data (int r, int role = Qt::DisplayRole ) const;
@@ -94,6 +103,7 @@ private:
 
     QString get_msg_text(int row) const;
     QString preview_filename(int row) const;
+    int file_info(int row, QByteArray& user_fn, qint64& size, int& is_image) const;
 };
 
 extern msglist_raw *mlm;

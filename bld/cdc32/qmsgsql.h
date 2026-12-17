@@ -15,6 +15,7 @@
 namespace dwyco {
 void init_qmsg_sql();
 void exit_qmsg_sql();
+int sql_is_initialized();
 
 namespace qmsgsql {
 void sql_start_transaction();
@@ -50,9 +51,21 @@ void sql_fav_set_fav(vc mid, int fav);
 int sql_fav_is_fav(vc mid);
 int sql_fav_has_fav(vc from_uid);
 
-void sql_add_tag(vc mid, vc tag);
+void sql_add_tag(vc mid, vc tag, vc payload = vcnil);
+vc sql_get_tag_payload(vc mid, vc tag);
+// returns the winning tag row for (mid, tag) as a 3 element vector
+// (time, guid, payload), or an empty vector if none. the winning row is the
+// latest by time, with ties broken by the larger guid, so every client
+// computes the same winner (gmt.time is whole seconds, so same-second ties
+// are common, and guid travels with the row).
+vc sql_get_tag_payload_ranked(vc mid, vc tag);
 void sql_remove_tag(vc tag);
 void sql_remove_mid_tag(vc mid, vc tag);
+// drop superseded '_tox_active' claims older than max_age_secs, always keeping
+// the newest live claim for each (mid, payload) pair. the payload is the
+// claiming device, so this only removes a device's old claim history, never
+// its current claim.
+void sql_prune_tox_active_claims(int max_age_secs);
 vc sql_get_tagged_mids(vc tag);
 vc sql_get_tagged_mids2(vc tag);
 vc sql_get_tagged_mids_older_than(vc tag, int days);
@@ -76,7 +89,7 @@ bool sql_has_msg_recently(vc uid, long num_seconds);
 vc sql_last_recved_msg(vc uid);
 
 vc sql_run_sql(vc s, vc a1 = vcnil, vc a2 = vcnil, vc a3 = vcnil);
-vc package_downstream_sends(const vc &remote_uid);
+vc package_downstream_sends(const vc &remote_uid, bool tox_ok);
 vc import_remote_iupdate(vc remote_uid, vc vals);
 void import_remote_tupdate(cvcr remote_uid, cvcr vals);
 vc sql_get_non_local_messages_at_uid(vc uid, int max_count);
@@ -84,7 +97,7 @@ vc sql_get_non_local_messages_at_uid_recent(vc uid, int max_count);
 vc sql_uid_updated_since(vc time);
 int sql_attachment_already_received(const vc& att_name);
 
-vc sql_dump_mi();
+vc sql_dump_mi(bool tox_ok);
 vc sql_dump_mt();
 
 void reindex_possible_changes();
@@ -107,7 +120,7 @@ void clean_pull_failed_uid(const vc& uid);
 bool pull_failed(const vc& mid, const vc& uid);
 
 vc get_delta_id(const vc &uid);
-bool generate_delta(const vc &uid, const vc &delta_id);
+bool generate_delta(const vc &uid, const vc &delta_id, bool tox_ok);
 void create_dump_indexes(const DwString& fn);
 void import_new_syncpoint(vc remote_uid, vc delta_id);
 
