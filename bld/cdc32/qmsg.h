@@ -187,8 +187,12 @@ int move_replace(const DwString& s, const DwString& d);
 vc pal_to_vector(int raw);
 void clean_cruft();
 void debug_trash_empty();
+#define QMSG_LC_MAX_FUTURE_SKEW_SECS 300
+#define QMSG_LC_MAX_DATE_DELTA_SECS 600
 void boost_logical_clock();
 void update_global_logical_clock(int64_t lc);
+int64_t qmsg_next_lc();
+int64_t qmsg_clamp_lc(int64_t lc, int64_t date_secs);
 int64_t diff_logical_clock(int64_t tm);
 
 #define VERF_AUTH_NO_INFO 0x1

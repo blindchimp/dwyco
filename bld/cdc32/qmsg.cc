@@ -159,11 +159,59 @@ int save_msg(vc m, vc msg_id);
 // estimate. likewise for the current system time, if it looks sane.
 //
 
+static int64_t
+date_secs_from(vc d)
+{
+    if(d.type() == VC_VECTOR)
+    {
+        if(d.num_elems() >= 6 && d[5].type() == VC_INT)
+            return (int64_t)(long long)d[5];
+        return 0;
+    }
+    if(d.type() == VC_INT)
+        return (int64_t)(long long)d;
+    return 0;
+}
+
+int64_t
+qmsg_next_lc()
+{
+    int64_t now = (int64_t)time(0);
+    if(now > Logical_clock)
+        Logical_clock = now;
+    else
+        ++Logical_clock;
+    return Logical_clock;
+}
+
+// Preserve sender wall-clock timestamps and bounded causal bumps, while
+// clamping implausible values (old inflated Lamport clocks or tiny legacy
+// counters) back to the message creation date when available.
+int64_t
+qmsg_clamp_lc(int64_t lc, int64_t date_secs)
+{
+    if(date_secs > 0)
+    {
+        if(lc <= 0 ||
+                lc > date_secs + QMSG_LC_MAX_DATE_DELTA_SECS ||
+                lc < date_secs - QMSG_LC_MAX_DATE_DELTA_SECS)
+            return date_secs;
+        return lc;
+    }
+    int64_t now = (int64_t)time(0);
+    if(lc > 0 && lc <= now + QMSG_LC_MAX_FUTURE_SKEW_SECS)
+        return lc;
+    return 0;
+}
+
 void
 update_global_logical_clock(int64_t lc)
 {
+    int64_t now = (int64_t)time(0);
+    if(lc <= 0 || lc > now + QMSG_LC_MAX_FUTURE_SKEW_SECS)
+        return;
     if(lc > Logical_clock)
-        Logical_clock = lc + 1;
+        Logical_clock = lc;
 }
 void
 boost_logical_clock()
@@ -175,17 +223,17 @@ boost_logical_clock()
         qmsgsql::sql_commit_transaction();
     } catch (...) {
         qmsgsql::sql_rollback_transaction();
-        ++Logical_clock;
         return;
     }
 
-    if(tmplc > Logical_clock)
-        Logical_clock = tmplc + 1;
+    update_global_logical_clock(tmplc);
 }
 
 int64_t
 diff_logical_clock(int64_t tm)
 {
+    if(tm <= 0)
+        return (((int64_t)1) << 62);
     return Logical_clock - tm;
 }
 
@@ -768,9 +816,7 @@ resume_qmsg()
     Chat_ports = vc(VC_TREE);
 
     //init_qmsg_sql();
-    long tmplc = sql_get_max_logical_clock();
-    if(tmplc > Logical_clock)
-        Logical_clock = tmplc + 1;
+    boost_logical_clock();
     Cur_ignore = get_local_ignore();
     //init_fav_sql();
 
@@ -2265,17 +2311,10 @@ query_done(vc m, void *, vc, ValidPtr)
 
         if(!Mid_to_logical_clock.contains(mid))
         {
-            long lc;
-            if(v[QM_LOGICAL_CLOCK].is_nil())
-                lc = ++Logical_clock;
-            else
-                lc = (long)v[QM_LOGICAL_CLOCK];
-            if(Logical_clock > lc)
-                lc = ++Logical_clock;
-            else if(lc > Logical_clock)
-            {
-                Logical_clock = lc + 1;
-            }
+            int64_t rlc = v[QM_LOGICAL_CLOCK].type() == VC_INT ?
+                          (int64_t)(long long)v[QM_LOGICAL_CLOCK] : 0;
+            int64_t dsecs = date_secs_from(v[QM_DATE_SENT]);
+            int64_t lc = qmsg_clamp_lc(rlc, dsecs);
             Mid_to_logical_clock.add_kv(mid, lc);
         }
         // NOTE: here is a case where if we already have the msg
@@ -2390,29 +2429,20 @@ store_direct(MMChannel *m, vc msg, void *)
     if(Mid_to_logical_clock.find(id, lc))
     {
         msg[QQM_MSG_VEC][QQM_BODY_LOGICAL_CLOCK] = lc;
+        if(lc.type() == VC_INT)
+            update_global_logical_clock((int64_t)(long long)lc);
     }
     else
     {
-        // set our logical clock to the max, and re-write the clock
-        // value in the message
-        if(msg[QQM_MSG_VEC][QQM_BODY_LOGICAL_CLOCK].is_nil())
-        {
-            // just stick our clock value in there
-            msg[QQM_MSG_VEC][QQM_BODY_LOGICAL_CLOCK] = ++Logical_clock;
-        }
-        else
-        {
-            long rclock = (long)msg[QQM_MSG_VEC][QQM_BODY_LOGICAL_CLOCK];
-            if(rclock > Logical_clock)
-            {
-                Logical_clock = rclock + 1;
-
-            }
-            else
-            {
-                msg[QQM_MSG_VEC][QQM_BODY_LOGICAL_CLOCK] = ++Logical_clock;
-            }
-        }
+        // preserve the sender's clock (clamped against date to ignore old
+        // inflated Lamport clocks), and never rewrite it to receive time.
+        vc body = msg[QQM_MSG_VEC];
+        int64_t rlc = body[QQM_BODY_LOGICAL_CLOCK].type() == VC_INT ?
+                      (int64_t)(long long)body[QQM_BODY_LOGICAL_CLOCK] : 0;
+        int64_t dsecs = date_secs_from(body[QQM_BODY_DATE]);
+        int64_t lcval = qmsg_clamp_lc(rlc, dsecs);
+        msg[QQM_MSG_VEC][QQM_BODY_LOGICAL_CLOCK] = lcval;
+        update_global_logical_clock(lcval);
     }
 #endif
 
@@ -2997,7 +3027,10 @@ struct GroovyItem
         {
             if(item[QM_BODY_LOGICAL_CLOCK] > g.item[QM_BODY_LOGICAL_CLOCK])
                 return 1;
-            return 0;
+            if(item[QM_BODY_LOGICAL_CLOCK] < g.item[QM_BODY_LOGICAL_CLOCK])
+                return 0;
+            // equal clocks must still be a strict ordering
+            return item[QM_BODY_ID] > g.item[QM_BODY_ID];
         }
         else if(!item[QM_BODY_LOGICAL_CLOCK].is_nil() && g.item[QM_BODY_LOGICAL_CLOCK].is_nil())
             return 1;
@@ -3090,12 +3123,9 @@ load_bodies(vc dir, int load_sent)
 void
 boost_clock(vc mi)
 {
-    if(mi.num_elems() > 0 && !mi[0][QM_IDX_LOGICAL_CLOCK].is_nil())
+    if(mi.num_elems() > 0 && mi[0][QM_IDX_LOGICAL_CLOCK].type() == VC_INT)
     {
-        if((long)mi[0][QM_IDX_LOGICAL_CLOCK] > Logical_clock)
-        {
-            Logical_clock = (long)mi[0][QM_IDX_LOGICAL_CLOCK] + 1;
-        }
+        update_global_logical_clock((int64_t)(long long)mi[0][QM_IDX_LOGICAL_CLOCK]);
     }
 
 }
@@ -3293,7 +3323,7 @@ q_message2(vc recip, const char *attachment, vc& msg_out,
         m[QQM_BODY_ATTACHMENT] = attachment;
 
     m[QQM_BODY_DATE] = date_vector();
-    m[QQM_BODY_LOGICAL_CLOCK] = ++Logical_clock;
+    m[QQM_BODY_LOGICAL_CLOCK] = qmsg_next_lc();
     m[QQM_BODY_FORWARDED_BODY] = body_to_forward;
     m[QQM_BODY_NEW_TEXT] = new_text;
 
