@@ -1,4 +1,4 @@
-import os, sys, time, socket, subprocess, signal, threading, hashlib
+import os, sys, time, socket, subprocess, signal, threading, hashlib, shutil
 
 D = os.environ.get('XFER_TEST_DIR', '/tmp/xfer-test')
 VC = os.path.join(D, 'vc')
@@ -9,6 +9,7 @@ MAXFILESIZE = 300 * 1024 * 1024
 REMOTE = os.path.join(D, VALID_FN)
 PART = REMOTE + '.part'
 LF = os.path.join(D, 'lfile')
+MISSING_DIR = os.environ.get('DWYCO_XFER_MISSING_DIR') or os.path.join(D, '.xfer-missing-' + socket.gethostname())
 
 base_port = 19200
 
@@ -389,6 +390,61 @@ while(t prog(
     results.append(run_lh('send_nonexistent_file', 'send3',
                           'send-enc(vector(00000000000000000000.fle 0 a b))',
                           pre_setup=clean_remote, expect_log='open read locked'))
+
+    def clean_missing():
+        shutil.rmtree(MISSING_DIR, ignore_errors=True)
+
+    uid_hex = b'abcdefghij'.hex()
+    mid_hex = b'klmnopqrst'.hex()
+    marker_path = os.path.join(MISSING_DIR, mid_hex + '-' + VALID_FN)
+    missing_req = f'send-enc(vector({VALID_FN} 0 abcdefghij klmnopqrst))\n'
+    r = run_lh('send_missing_records_marker', 'send3', missing_req,
+               pre_setup=lambda: (clean_remote(), clean_missing()),
+               expect_log='missing attachment recorded')
+    assert os.path.exists(marker_path), 'missing marker was not created'
+    fields = open(marker_path).read().strip().split()
+    assert fields[:3] == [mid_hex, VALID_FN, uid_hex], f'bad marker fields: {fields}'
+    assert int(fields[3]) > 0, f'bad marker timestamp: {fields}'
+    results.append(r)
+
+    old_marker = f'{mid_hex} {VALID_FN} {uid_hex} 1234567890\n'
+    with open(marker_path, 'w') as f:
+        f.write(old_marker)
+    r = run_lh('send_missing_marker_preserve', 'send3', missing_req,
+               pre_setup=clean_remote, expect_log='open read locked')
+    assert open(marker_path).read() == old_marker, 'existing marker was overwritten'
+    results.append(r)
+
+    marker_out = os.path.join(D, 'marker_out.fle')
+    def setup_marker_present():
+        seed_remote()
+        if os.path.exists(marker_out):
+            os.unlink(marker_out)
+        os.makedirs(MISSING_DIR, exist_ok=True)
+        with open(marker_path, 'w') as f:
+            f.write(old_marker)
+    r = run_lh('send_present_clears_marker', 'send3', f'''
+send-enc(vector({VALID_FN} 0 abcdefghij klmnopqrst))
+lbind(val recv-dec())
+printl(<val>)
+send-enc(|fileok|)
+lbind(of openfile(marker_out.fle wb))
+while(t prog(
+	lbind(val recv-dec())
+	if(not(<val>) prog(
+		send-enc(frok)
+		break(1)
+	))
+	fputs(<of> <val>)
+))
+''', pre_setup=setup_marker_present, expect_log='missing attachment cleared')
+    assert not os.path.exists(marker_path), 'present attachment did not clear marker'
+    assert os.path.exists(marker_out) and md5(marker_out) == md5(LF), 'marker download mismatch'
+    r['client_note'] = 'marker_cleared_ok'
+    results.append(r)
+    clean_missing()
+    clean_remote()
+
     def setup_sparse_too_big():
         clean_remote()
         with open(REMOTE, 'wb') as f:

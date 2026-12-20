@@ -447,6 +447,9 @@ extern int beginning_of_world;
 
 static DwVec<vc> Xfer_att_in_progress;
 static const int Xfer_fail_limit = 3;
+static const time_t Xfer_partial_max_age = 2 * 24 * 60 * 60;
+static const time_t Xfer_partial_cleanup_interval = 24 * 60 * 60;
+static time_t Xfer_partial_cleanup_next;
 
 static int
 xfer_att_in_progress(const vc& att)
@@ -510,6 +513,60 @@ track_xfer_failure(const vc& att)
         clear_xfer_failure(att);
         GRTLOG("xfer fail limit reached, removed partial %s %d", (const char *)att, n);
     }
+}
+
+static void
+cleanup_stale_xfer_partials()
+{
+    time_t now = time(0);
+    DwString pat = newfn("xfer" DIRSEPSTR "*");
+    dwyco::FindVec fv(pat);
+    int n = fv.num_elems();
+    for(int i = 0; i < n; ++i)
+    {
+        const WIN32_FIND_DATA& d = *fv[i];
+        DwString basename(d.cFileName);
+        if(basename == "." || basename == "..")
+            continue;
+        vc att(basename.c_str());
+        if(Xfer_att_in_progress.contains(att))
+            continue;
+        DwString fn = prepend_pfx("xfer", att);
+        struct stat s;
+        if(stat(fn.c_str(), &s) != 0)
+            continue;
+#ifdef _Windows
+        if((s.st_mode & _S_IFMT) != _S_IFREG)
+            continue;
+#else
+        if(!S_ISREG(s.st_mode))
+            continue;
+#endif
+        if(s.st_mtime > now)
+            continue;
+        time_t age = now - s.st_mtime;
+        if(age < Xfer_partial_max_age)
+            continue;
+        if(DeleteFile(fn.c_str()))
+        {
+            clear_xfer_failure(att);
+            GRTLOG("stale xfer partial removed %s age %ld", (const char *)att, (long)age);
+        }
+        else
+        {
+            GRTLOG("stale xfer partial remove failed %s", (const char *)att, 0);
+        }
+    }
+}
+
+static void
+maybe_cleanup_stale_xfer_partials(int force)
+{
+    time_t now = time(0);
+    if(!force && Xfer_partial_cleanup_next != 0 && now < Xfer_partial_cleanup_next)
+        return;
+    Xfer_partial_cleanup_next = now + Xfer_partial_cleanup_interval;
+    cleanup_stale_xfer_partials();
 }
 
 // this class is just a hanging place for holding the
@@ -1662,6 +1719,7 @@ dwyco_init()
     reindex_possible_changes();
 #endif
     Inited = 1;
+    maybe_cleanup_stale_xfer_partials(1);
     return 1;
 }
 
@@ -1738,6 +1796,7 @@ dwyco_bg_init()
     reindex_possible_changes();
 #endif
     Inited = 1;
+    maybe_cleanup_stale_xfer_partials(1);
     return 1;
 }
 
@@ -2217,6 +2276,7 @@ dwyco_service_channels(int *spin_out)
     dirth_poll_timeouts();
     pal_tick();
     int ret = MMChannel::service_channels(spin_out);
+    maybe_cleanup_stale_xfer_partials(0);
     db_reconnect();
     if(Send_auth && Database_online)
     {

@@ -83,6 +83,8 @@ int Recv_to_null;
 int Using_part;
 int Offset_past_eof;
 int Client_can_reset;
+int Attachment_send;
+int Open_errno;
 
 #define MAXFILESIZE (300 * 1024 * 1024)
 
@@ -145,6 +147,143 @@ dolog_sys(const char *desc)
     a += ":";
     a += strerror(save_errno);
     dolog(a.c_str());
+}
+
+static int
+valid_marker_base()
+{
+    return Attachment_send &&
+           Filename.type() == VC_STRING &&
+           Client_MID.type() == VC_STRING &&
+           Client_MID.len() == 10;
+}
+
+static int
+valid_marker_ids()
+{
+    return valid_marker_base() &&
+           Client_UID.type() == VC_STRING &&
+           Client_UID.len() == 10;
+}
+
+static DwString
+missing_dir()
+{
+    const char *env = getenv("DWYCO_XFER_MISSING_DIR");
+    if(env && *env)
+        return DwString(env);
+    char host[256];
+    host[0] = 0;
+    if(gethostname(host, sizeof(host) - 1) != 0 || host[0] == 0)
+        strcpy(host, "unknown");
+    host[sizeof(host) - 1] = 0;
+    DwString d(".xfer-missing-");
+    d += host;
+    return d;
+}
+
+static DwString
+missing_marker_path()
+{
+    vc midhex = vclh_to_hex(Client_MID);
+    DwString fn = missing_dir();
+    fn += "/";
+    fn += DwString((const char *)midhex, midhex.len());
+    fn += "-";
+    fn += (const char *)Filename;
+    return fn;
+}
+
+static void
+record_missing_attachment()
+{
+    if(!valid_marker_ids())
+        return;
+    DwString mdir = missing_dir();
+    if(mkdir(mdir.c_str(), 0700) == -1 && errno != EEXIST)
+    {
+        dolog_sys("missing marker mkdir");
+        return;
+    }
+
+    vc midhex = vclh_to_hex(Client_MID);
+    vc uidhex = vclh_to_hex(Client_UID);
+    char tbuf[64];
+    snprintf(tbuf, sizeof(tbuf), "%ld", (long)time(0));
+
+    DwString rec((const char *)midhex, midhex.len());
+    rec += " ";
+    rec += (const char *)Filename;
+    rec += " ";
+    rec += DwString((const char *)uidhex, uidhex.len());
+    rec += " ";
+    rec += tbuf;
+    rec += "\n";
+
+    static unsigned tmp_seq;
+    char tmpbuf[128];
+    snprintf(tmpbuf, sizeof(tmpbuf), "%d.%ld.%u",
+             (int)getpid(), (long)time(0), ++tmp_seq);
+    DwString tmp = mdir;
+    tmp += ".tmp.";
+    tmp += tmpbuf;
+    int fd = open(tmp.c_str(), O_CREAT|O_EXCL|O_WRONLY, 0600);
+    if(fd == -1)
+    {
+        dolog_sys("missing marker temp");
+        return;
+    }
+    const char *p = rec.c_str();
+    size_t left = rec.length();
+    int write_failed = 0;
+    while(left > 0)
+    {
+        ssize_t n = write(fd, p, left);
+        if(n < 0 && errno == EINTR)
+            continue;
+        if(n <= 0)
+        {
+            write_failed = 1;
+            break;
+        }
+        p += n;
+        left -= n;
+    }
+    if(close(fd) != 0)
+        write_failed = 1;
+    if(write_failed)
+    {
+        unlink(tmp.c_str());
+        dolog("missing marker write failed");
+        return;
+    }
+
+    DwString marker = missing_marker_path();
+    int saved_errno = 0;
+    if(link(tmp.c_str(), marker.c_str()) == 0)
+    {
+        dolog("missing attachment recorded");
+    }
+    else
+    {
+        saved_errno = errno;
+        if(saved_errno != EEXIST)
+        {
+            errno = saved_errno;
+            dolog_sys("missing marker link");
+        }
+    }
+    unlink(tmp.c_str());
+}
+
+static void
+clear_missing_attachment()
+{
+    if(!valid_marker_base())
+        return;
+    DwString marker = missing_marker_path();
+    if(unlink(marker.c_str()) == 0)
+        dolog("missing attachment cleared");
 }
 
 vc Server_keys;
@@ -370,13 +509,19 @@ get_read_locked_file(vc filename)
         fl.l_len = 0;
         if(fcntl(fd, F_SETLK, &fl) == -1)
         {
+            int save_errno = errno;
+            Open_errno = save_errno;
+            close(fd);
+            errno = save_errno;
             dolog_sys("open read lock fail");
             return -1;
         }
+        Open_errno = 0;
         return fd;
     }
     else
     {
+        Open_errno = errno;
         dolog_sys("open read locked");
     }
     return -1;
@@ -492,7 +637,12 @@ recv_get_request(vc sock)
     // change if there is another writer running around
     File = get_read_locked_file(Filename);
     if(File == -1)
+    {
+        if(Open_errno == ENOENT || Open_errno == ENOTDIR)
+            record_missing_attachment();
         return 0;
+    }
+    clear_missing_attachment();
 
     Filesize = vclh_file_size(fn);
     if(Filesize.is_nil())
@@ -938,6 +1088,7 @@ main(int argc, char **argv)
     {
         Send = 1;
         Req_enc = 1;
+        Attachment_send = 1;
         send_main(s);
     }
 
