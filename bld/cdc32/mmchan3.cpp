@@ -926,6 +926,12 @@ MMChannel::recv_pull_info(int subchan, sproto *p, const char *ev)
     expected_size = (int)v[1][1];
     set_string_id("<<Zap msg recv>>");
     DwString actual_fn = prepend_pfx("xfer", remote_filename);
+    if(expected_size < 0 || write_fd_offset > expected_size)
+    {
+        DeleteFile(actual_fn.c_str());
+        GRTLOG("recv pull offset %ld > expected %d, deleted partial", (long)write_fd_offset, expected_size);
+        return sproto::fail;
+    }
     write_fd = fopen(actual_fn.c_str(), "ab");
 
     if(!write_fd || fseeko(write_fd, write_fd_offset, SEEK_SET) != 0)
@@ -976,6 +982,8 @@ MMChannel::recv_chunk(int subchan, sproto *p, const char *ev)
             {
                 set_progress_abort("received file size wrong");
                 write_fd = 0;
+                if(total_got > expected_size && p->recv_fn.length() > 0)
+                    DeleteFile(p->recv_fn.c_str());
                 GRTLOG("recv size mismatch got %d want %d", total_got, expected_size);
                 return sproto::fail;
             }
@@ -999,6 +1007,17 @@ MMChannel::recv_chunk(int subchan, sproto *p, const char *ev)
             set_progress_abort("remote end failed");
             fclose(write_fd);
             write_fd = 0;
+            return sproto::fail;
+        }
+
+        if(expected_size < 0 || total_got > expected_size || vcbuf.len() > expected_size - total_got)
+        {
+            set_progress_abort("received file size wrong");
+            fclose(write_fd);
+            write_fd = 0;
+            if(p->recv_fn.length() > 0)
+                DeleteFile(p->recv_fn.c_str());
+            GRTLOG("recv size overflow got %d want %d", total_got, expected_size);
             return sproto::fail;
         }
 
