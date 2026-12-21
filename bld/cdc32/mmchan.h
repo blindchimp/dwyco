@@ -242,6 +242,7 @@ public:
     static int num_audio_output_feeders();
     static int num_video_sends();
     static int num_active_audio_sends();
+    static int attachment_download_in_progress(const vc& fn);
     static int num_audio_coder_channels();
     static int num_chats();
     static int num_chats_private();

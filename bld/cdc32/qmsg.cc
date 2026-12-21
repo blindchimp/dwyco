@@ -1386,8 +1386,13 @@ MMChannel *
 fetch_attachment(vc fn, DestroyCallback dc, vc dcb_arg1, void *dcb_arg2, ValidPtr dcb_arg3,
                  StatusCallback sc, void *scb_arg1, ValidPtr scb_arg2, vc sip, vc port)
 {
-    if(sip.is_nil() || port.is_nil())
+    if(sip.is_nil() || port.is_nil() || fn.is_nil())
         return 0;
+    if(MMChannel::attachment_download_in_progress(fn))
+    {
+        GRTLOG("fetch_attachment already in progress %s", (const char *)fn, 0);
+        return 0;
+    }
     MMChannel *mc = 0;
 
     mc = new MMChannel;
