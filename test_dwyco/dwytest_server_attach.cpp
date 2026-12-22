@@ -74,6 +74,7 @@ static const char TXT_LARGE[] = "dwytest server attachment large";
 static const char TXT_PARTIAL[] = "dwytest server attachment partial resume";
 static const char TXT_TAIL[] = "dwytest corrupt partial tail";
 static const char TXT_BIG[] = "dwytest oversize partial restart";
+static const char TXT_DUP[] = "dwytest duplicate queued store";
 
 static int g_login_done;
 static int g_login_failed;
@@ -523,6 +524,115 @@ resume_send_main(int argc, char **argv)
     return ok ? 0 : 1;
 }
 
+static int
+read_file_bytes(const char *path, std::string *out)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    char buf[4096];
+    size_t n;
+    out->clear();
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+        out->append(buf, n);
+    return fclose(f) == 0 && !out->empty();
+}
+
+static int
+write_file_bytes(const char *path, const std::string &data)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return 0;
+    int ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+    return fclose(f) == 0 && ok;
+}
+
+static int
+dup_store_main(int argc, char **argv)
+{
+    if (argc < 5) {
+        fprintf(stderr,
+            "usage: %s --dup-store <sender_dir> <dest_uid_hex> <text>\n",
+            argv[0]);
+        return 1;
+    }
+    const char *dir = argv[2];
+    char dest[64];
+    int dest_len = 0;
+    if (!uid_from_hex(argv[3], dest, sizeof(dest), &dest_len) ||
+            dest_len != 10) {
+        fprintf(stderr, "[sender] bad destination uid: %s\n", argv[3]);
+        return 1;
+    }
+    const char *text = argv[4];
+    if (!boot(dir, "dwytest-server-attach-sender", 1)) {
+        fprintf(stderr, "[sender] dup-store boot failed\n");
+        return 1;
+    }
+    int cid = dwyco_make_zap_composition(0);
+    if (cid <= 0) {
+        fprintf(stderr, "[sender] dup-store composition failed\n");
+        dwyco_exit();
+        return 1;
+    }
+    const char *pers_id = "";
+    int pers_len = 0;
+    g_send_success = 0;
+    g_send_fail = 0;
+    g_expected_qid_len = 0;
+    int rc = dwyco_zap_send6(cid, dest, dest_len, text, (int)strlen(text),
+        0, 0, /*defer*/0, &pers_id, &pers_len);
+    if (rc == 0 || pers_len <= 0 || !pers_id ||
+            pers_len >= (int)sizeof(g_expected_qid)) {
+        fprintf(stderr, "[sender] dup-store zap_send6 failed\n");
+        dwyco_delete_zap_composition(cid);
+        dwyco_exit();
+        return 1;
+    }
+    memcpy(g_expected_qid, pers_id, (size_t)pers_len);
+    g_expected_qid[pers_len] = 0;
+    g_expected_qid_len = pers_len;
+    dwyco_delete_zap_composition(cid);
+    std::string qfn = g_expected_qid;
+    printf("  queued message qid=%s\n", qfn.c_str());
+    fflush(stdout);
+    std::string inprogress_file =
+        std::string(dir) + "/inprogress/" + qfn;
+    std::string outbox_file = std::string(dir) + "/outbox/" + qfn;
+    std::string backup;
+    if (!read_file_bytes(inprogress_file.c_str(), &backup)) {
+        fprintf(stderr, "[sender] could not read queued message %s\n",
+            inprogress_file.c_str());
+        dwyco_exit();
+        return 1;
+    }
+    int first = srv_wait_for(
+        []() { return g_send_success != 0 || g_send_fail != 0; }, 60000);
+    int first_fail = g_send_fail;
+    printf("  first store confirmed=%d success=%d fail=%d\n",
+        first, g_send_success, first_fail);
+    fflush(stdout);
+    service_ms(500);
+    if (!write_file_bytes(outbox_file.c_str(), backup)) {
+        fprintf(stderr, "[sender] could not restore queued message %s\n",
+            outbox_file.c_str());
+        dwyco_exit();
+        return 1;
+    }
+    g_send_success = 0;
+    g_send_fail = 0;
+    int second = srv_wait_for(
+        []() { return g_send_success != 0 || g_send_fail != 0; }, 60000);
+    int ok = rc != 0 && first && first_fail == 0 && second &&
+        g_send_success == 1 && g_send_fail == 0;
+    printf("  replayed store qid=%s confirmed=%d success=%d fail=%d ok=%d\n",
+        qfn.c_str(), second, g_send_success, g_send_fail, ok);
+    fflush(stdout);
+    dwyco_exit();
+    return ok ? 0 : 1;
+}
+
 // ===== receiver mode =====
 
 static int
@@ -774,6 +884,68 @@ recv_download_check_main(int argc, char **argv)
     fflush(stdout);
     dwyco_exit();
     return ok ? 0 : 1;
+}
+
+static int
+recv_dup_check_main(int argc, char **argv)
+{
+    if (argc < 5) {
+        fprintf(stderr,
+            "usage: %s --recv-dup-check <recv_dir> <sender_uid_hex> <text>\n",
+            argv[0]);
+        return 1;
+    }
+    const char *dir = argv[2];
+    const char *expected_text = argv[4];
+    char sender_uid[64];
+    int sender_uid_len = 0;
+    if (!uid_from_hex(argv[3], sender_uid, sizeof(sender_uid),
+            &sender_uid_len) || sender_uid_len != 10) {
+        fprintf(stderr, "[recv] bad sender uid: %s\n", argv[3]);
+        return 1;
+    }
+    if (!boot(dir, "dwytest-server-attach-recv", 0)) {
+        fprintf(stderr, "[recv] dup check boot failed\n");
+        return 1;
+    }
+    int max_unfetched = 0;
+    int delivered = 0;
+    int ok = 1;
+    int elapsed = 0;
+    while (elapsed < 30000) {
+        DWYCO_UNFETCHED_MSG_LIST ufml = 0;
+        if (dwyco_get_unfetched_messages(&ufml, 0, 0) && ufml) {
+            int rows = -1, cols = -1;
+            if (dwyco_list_numelems(ufml, &rows, &cols) && rows > max_unfetched)
+                max_unfetched = rows;
+            dwyco_list_release(ufml);
+        }
+        if (dwyco_get_rescan_messages())
+            dwyco_set_rescan_messages(0);
+        process_remote_msgs();
+
+        DwString ruid, txt, mid, creator;
+        int zap_viewer, has_att, is_file;
+        while (dwyco_new_msg2(ruid, txt, zap_viewer, mid, has_att, is_file,
+                creator)) {
+            DwString expected_bin(sender_uid, sender_uid_len);
+            if (ruid == expected_bin && txt.eq(expected_text)) {
+                delivered++;
+                if (has_att || is_file)
+                    ok = 0;
+            } else {
+                ok = 0;
+            }
+            processed_msg(mid);
+        }
+        srv_service_step(&elapsed);
+    }
+    int passes = ok && max_unfetched == 1 && delivered == 1;
+    printf("  duplicate store check: max_unfetched=%d delivered=%d ok=%d\n",
+        max_unfetched, delivered, passes);
+    fflush(stdout);
+    dwyco_exit();
+    return passes ? 0 : 1;
 }
 
 // ===== coordinator =====
@@ -1109,11 +1281,15 @@ main(int argc, char **argv)
         return send_one_main(argc, argv);
     if (argc > 1 && strcmp(argv[1], "--resume-send") == 0)
         return resume_send_main(argc, argv);
+    if (argc > 1 && strcmp(argv[1], "--dup-store") == 0)
+        return dup_store_main(argc, argv);
     if (argc > 1 && (strcmp(argv[1], "--recv") == 0 ||
             strcmp(argv[1], "--recv-expect") == 0))
         return recv_main(argc, argv);
     if (argc > 1 && strcmp(argv[1], "--recv-download-check") == 0)
         return recv_download_check_main(argc, argv);
+    if (argc > 1 && strcmp(argv[1], "--recv-dup-check") == 0)
+        return recv_dup_check_main(argc, argv);
 
     printf("Dwyco server-routed attachment test\n");
 
@@ -1450,6 +1626,26 @@ main(int argc, char **argv)
     }
     printf("  oversize partial removed and refetched from 0: %s\n",
         big_fn.c_str());
+    fflush(stdout);
+
+    char *dup_store_argv[] = {
+        (char *)self, (char *)"--dup-store", (char *)SENDER_DIR, recv_uid,
+        (char *)TXT_DUP, 0
+    };
+    if (run_phase("replay same queued store (missed success response)",
+            dup_store_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: duplicate queued store did not return success\n");
+        return 1;
+    }
+    char *recv_dup_argv[] = {
+        (char *)self, (char *)"--recv-dup-check", (char *)RECV_DIR,
+        sender_uid, (char *)TXT_DUP, 0
+    };
+    if (run_phase("verify duplicate store produced only one message",
+            recv_dup_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: duplicate store was not deduplicated by server\n");
+        return 1;
+    }
 
     printf("All server attachment tests passed.\n");
     return 0;
