@@ -57,15 +57,23 @@ static const char *SMALL_OUT = "/tmp/dwytest_server_attach_small_out.bin";
 static const char *LARGE_OUT = "/tmp/dwytest_server_attach_large_out.bin";
 static const char *PARTIAL_SRC = "/tmp/dwytest_server_attach_partial.bin";
 static const char *PARTIAL_OUT = "/tmp/dwytest_server_attach_partial_out.bin";
+static const char *TAIL_SRC = "/tmp/dwytest_server_attach_tail.bin";
+static const char *TAIL_OUT = "/tmp/dwytest_server_attach_tail_out.bin";
+static const char *BIG_SRC = "/tmp/dwytest_server_attach_big.bin";
+static const char *BIG_OUT = "/tmp/dwytest_server_attach_big_out.bin";
 
 static const long SMALL_SIZE = 9000;
 static const long LARGE_SIZE = 1100000;
-static const long PARTIAL_SIZE = 1400000;
+static const long PARTIAL_SIZE = 400000;
 static const long INTERRUPT_BYTES = 16384;
+static const long OVERSIZE_PAD = 4096;
+static const int TAIL_GARBAGE = 7;
 
 static const char TXT_SMALL[] = "dwytest server attachment small";
 static const char TXT_LARGE[] = "dwytest server attachment large";
 static const char TXT_PARTIAL[] = "dwytest server attachment partial resume";
+static const char TXT_TAIL[] = "dwytest corrupt partial tail";
+static const char TXT_BIG[] = "dwytest oversize partial restart";
 
 static int g_login_done;
 static int g_login_failed;
@@ -158,6 +166,32 @@ write_attachment(const char *path, long size, unsigned seed)
         }
     }
     return fclose(f) == 0;
+}
+
+static int
+append_random_bytes(const char *path, int count, unsigned seed)
+{
+    FILE *f = fopen(path, "ab");
+    if (!f)
+        return 0;
+    for (int i = 0; i < count; i++) {
+        unsigned b = (seed + (unsigned)i * 131 + (unsigned)(i * i) * 7) & 0xff;
+        if (fputc((int)b, f) == EOF) {
+            fclose(f);
+            return 0;
+        }
+    }
+    return fclose(f) == 0;
+}
+
+static int
+pad_file(const char *path, long target_size)
+{
+    FILE *f = fopen(path, "r+b");
+    if (!f)
+        return 0;
+    int ok = ftruncate(fileno(f), (off_t)target_size) == 0;
+    return fclose(f) == 0 && ok;
 }
 
 static void
@@ -668,6 +702,80 @@ recv_main(int argc, char **argv)
     return run_recv_expect(argv[2], argv[3], exp);
 }
 
+static int g_dl_what = -1;
+
+static void DWYCOCALLCONV
+download_check_cb(int id, int what, const char *msgid, void *mdc_arg1)
+{
+    (void)id; (void)msgid; (void)mdc_arg1;
+    if (what == DWYCO_MSG_DOWNLOAD_FETCHING_ATTACHMENT)
+        return;
+    g_dl_what = what;
+}
+
+static int
+recv_download_check_main(int argc, char **argv)
+{
+    if (argc < 5) {
+        fprintf(stderr,
+            "usage: %s --recv-download-check <recv_dir> "
+            "<expected_what> <expected_inbox_rows>\n", argv[0]);
+        return 1;
+    }
+    const char *dir = argv[2];
+    int expected_what = atoi(argv[3]);
+    int expected_inbox = atoi(argv[4]);
+    if (!boot(dir, "dwytest-server-attach-recv", 0)) {
+        fprintf(stderr, "[recv] download check boot failed\n");
+        return 1;
+    }
+    g_dl_what = -1;
+    std::string mid;
+    int got_mid = srv_wait_for([&]() {
+        DWYCO_UNFETCHED_MSG_LIST ufml = 0;
+        if (!dwyco_get_unfetched_messages(&ufml, 0, 0) || !ufml)
+            return false;
+        int rows = -1, cols = -1;
+        if (dwyco_list_numelems(ufml, &rows, &cols) && rows > 0) {
+            const char *v = 0;
+            int len = 0, type = 0;
+            if (dwyco_list_get(ufml, 0, DWYCO_QMS_ID, &v, &len, &type) &&
+                    v && len > 0) {
+                mid.assign(v, (size_t)len);
+                while (!mid.empty() && mid[mid.size() - 1] == 0)
+                    mid.erase(mid.size() - 1);
+            }
+        }
+        dwyco_list_release(ufml);
+        return !mid.empty();
+    }, 60000);
+    if (!got_mid) {
+        fprintf(stderr, "[recv] no unfetched message for download check\n");
+        dwyco_exit();
+        return 1;
+    }
+    if (!dwyco_fetch_server_message(mid.c_str(), download_check_cb, 0, 0, 0)) {
+        fprintf(stderr, "[recv] fetch_server_message failed\n");
+        dwyco_exit();
+        return 1;
+    }
+    srv_wait_for([]() { return g_dl_what != -1; }, 180000);
+    int inbox_rows = 0;
+    DWYCO_LIST idx = 0;
+    if (dwyco_get_tagged_idx(&idx, "_inbox", 0) && idx) {
+        int rows = -1, cols = -1;
+        if (dwyco_list_numelems(idx, &rows, &cols) && rows > 0)
+            inbox_rows = rows;
+        dwyco_list_release(idx);
+    }
+    int ok = g_dl_what == expected_what && inbox_rows == expected_inbox;
+    printf("  download check mid=%s what=%d want=%d inbox=%d want=%d ok=%d\n",
+        mid.c_str(), g_dl_what, expected_what, inbox_rows, expected_inbox, ok);
+    fflush(stdout);
+    dwyco_exit();
+    return ok ? 0 : 1;
+}
+
 // ===== coordinator =====
 
 static long
@@ -816,6 +924,27 @@ log_max_send_offset(const std::string &log, const std::string &fn,
     if (found)
         *off_out = best;
     return found;
+}
+
+static int
+log_send_size(const std::string &log, const std::string &fn, long *size_out)
+{
+    std::string key = fn + " size ";
+    std::istringstream iss(log);
+    std::string line;
+    while (std::getline(iss, line)) {
+        size_t pos = line.find(key);
+        if (pos == std::string::npos)
+            continue;
+        const char *p = line.c_str() + pos + key.length();
+        char *end = 0;
+        long sz = strtol(p, &end, 10);
+        if (end != p && sz > 0) {
+            *size_out = sz;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void
@@ -983,6 +1112,8 @@ main(int argc, char **argv)
     if (argc > 1 && (strcmp(argv[1], "--recv") == 0 ||
             strcmp(argv[1], "--recv-expect") == 0))
         return recv_main(argc, argv);
+    if (argc > 1 && strcmp(argv[1], "--recv-download-check") == 0)
+        return recv_download_check_main(argc, argv);
 
     printf("Dwyco server-routed attachment test\n");
 
@@ -994,16 +1125,24 @@ main(int argc, char **argv)
     unlink(LARGE_OUT);
     unlink(PARTIAL_SRC);
     unlink(PARTIAL_OUT);
+    unlink(TAIL_SRC);
+    unlink(TAIL_OUT);
+    unlink(BIG_SRC);
+    unlink(BIG_OUT);
 
     if (!write_attachment(SMALL_SRC, SMALL_SIZE, 0x11) ||
             !write_attachment(LARGE_SRC, LARGE_SIZE, 0x5a) ||
-            !write_attachment(PARTIAL_SRC, PARTIAL_SIZE, 0x33)) {
+            !write_attachment(PARTIAL_SRC, PARTIAL_SIZE, 0x33) ||
+            !write_attachment(TAIL_SRC, PARTIAL_SIZE, 0x77) ||
+            !write_attachment(BIG_SRC, PARTIAL_SIZE, 0x99)) {
         fprintf(stderr, "could not write test attachments\n");
         return 1;
     }
     if (file_hash64(SMALL_SRC, NULL) == 0 ||
             file_hash64(LARGE_SRC, NULL) == 0 ||
-            file_hash64(PARTIAL_SRC, NULL) == 0) {
+            file_hash64(PARTIAL_SRC, NULL) == 0 ||
+            file_hash64(TAIL_SRC, NULL) == 0 ||
+            file_hash64(BIG_SRC, NULL) == 0) {
         fprintf(stderr, "could not hash test attachments\n");
         return 1;
     }
@@ -1156,6 +1295,161 @@ main(int argc, char **argv)
     printf("  download resume OK: %s interrupted=%ld send_off=%ld\n",
         pull_fn.c_str(), pull_at_kill, send_off);
     fflush(stdout);
+
+    char *send_tail_argv[] = {
+        (char *)self, (char *)"--send-one", (char *)SENDER_DIR, recv_uid,
+        (char *)TAIL_SRC, (char *)TXT_TAIL, 0
+    };
+    if (run_phase("send attachment for corrupted tail test",
+            send_tail_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: could not send corrupted tail attachment\n");
+        return 1;
+    }
+    std::set<std::string> known_tail;
+    collect_names(xfer_subdir.c_str(), 0, &known_tail);
+    char *recv_tail_part_argv[] = {
+        (char *)self, (char *)"--recv-expect", (char *)RECV_DIR, sender_uid,
+        (char *)TXT_TAIL, (char *)TAIL_SRC, (char *)TAIL_OUT, 0
+    };
+    std::string tail_fn;
+    long tail_at_kill = 0;
+    if (!spawn_until_partial("start corrupted tail recv", recv_tail_part_argv,
+            xfer_subdir.c_str(), 0, known_tail, INTERRUPT_BYTES, 120000,
+            &tail_fn, &tail_at_kill)) {
+        fprintf(stderr, "FAIL: could not interrupt corrupted tail recv\n");
+        return 1;
+    }
+    sleep(2);
+    std::string tail_path = xfer_subdir + "/" + tail_fn;
+    if (!append_random_bytes(tail_path.c_str(), TAIL_GARBAGE, 0x5e)) {
+        fprintf(stderr, "FAIL: could not append garbage to %s\n",
+            tail_path.c_str());
+        return 1;
+    }
+    printf("  appended %d garbage bytes to %s (%ld -> %ld)\n",
+        TAIL_GARBAGE, tail_fn.c_str(), tail_at_kill,
+        tail_at_kill + TAIL_GARBAGE);
+    fflush(stdout);
+    long tail_check_log_start = log_size(xfer_dir);
+    char *check_tail_argv[] = {
+        (char *)self, (char *)"--recv-download-check", (char *)RECV_DIR,
+        (char *)"7", (char *)"0", 0
+    };
+    if (run_phase("finish corrupted tail recv (expect decrypt failure)",
+            check_tail_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: corrupted tail message was not rejected\n");
+        return 1;
+    }
+    std::string tail_log = read_log_since(xfer_dir, tail_check_log_start);
+    long tail_expected = 0, tail_off = 0;
+    if (!log_send_size(tail_log, tail_fn, &tail_expected) ||
+            !log_max_send_offset(tail_log, tail_fn, &tail_off) ||
+            tail_off < tail_at_kill + TAIL_GARBAGE - 4096 ||
+            tail_off >= tail_expected ||
+            !log_line_contains(tail_log, tail_fn, "send done") ||
+            !log_line_contains(tail_log, tail_fn, "got frok")) {
+        fprintf(stderr,
+            "FAIL: corrupted tail resume unexpected "
+            "(interrupted=%ld expected=%ld off=%ld)\n",
+            tail_at_kill, tail_expected, tail_off);
+        return 1;
+    }
+    printf("  corrupt tail rejected: %s resumed_off=%ld expected=%ld\n",
+        tail_fn.c_str(), tail_off, tail_expected);
+    fflush(stdout);
+    unlink(tail_path.c_str());
+
+    long big_log_start = log_size(xfer_dir);
+    char *send_big_argv[] = {
+        (char *)self, (char *)"--send-one", (char *)SENDER_DIR, recv_uid,
+        (char *)BIG_SRC, (char *)TXT_BIG, 0
+    };
+    if (run_phase("send attachment for oversize partial test",
+            send_big_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: could not send oversize partial attachment\n");
+        return 1;
+    }
+    std::set<std::string> known_big;
+    collect_names(xfer_subdir.c_str(), 0, &known_big);
+    char *recv_big_part_argv[] = {
+        (char *)self, (char *)"--recv-expect", (char *)RECV_DIR, sender_uid,
+        (char *)TXT_BIG, (char *)BIG_SRC, (char *)BIG_OUT, 0
+    };
+    std::string big_fn;
+    long big_at_kill = 0;
+    if (!spawn_until_partial("start oversize partial recv", recv_big_part_argv,
+            xfer_subdir.c_str(), 0, known_big, INTERRUPT_BYTES, 120000,
+            &big_fn, &big_at_kill)) {
+        fprintf(stderr, "FAIL: could not interrupt oversize partial recv\n");
+        return 1;
+    }
+    sleep(2);
+    std::string big_log = read_log_since(xfer_dir, big_log_start);
+    long expected_size = 0;
+    if (!log_send_size(big_log, big_fn, &expected_size) ||
+            expected_size <= big_at_kill) {
+        fprintf(stderr, "FAIL: could not determine expected size for %s\n",
+            big_fn.c_str());
+        return 1;
+    }
+    std::string big_path = xfer_subdir + "/" + big_fn;
+    if (!pad_file(big_path.c_str(), expected_size + OVERSIZE_PAD)) {
+        fprintf(stderr, "FAIL: could not pad %s\n", big_path.c_str());
+        return 1;
+    }
+    printf("  padded partial %s to %ld (server expects %ld)\n",
+        big_fn.c_str(), expected_size + OVERSIZE_PAD, expected_size);
+    fflush(stdout);
+    long big_check_log_start = log_size(xfer_dir);
+    char *check_big_argv[] = {
+        (char *)self, (char *)"--recv-download-check", (char *)RECV_DIR,
+        (char *)"4", (char *)"0", 0
+    };
+    if (run_phase("detect oversize partial (expect fetch failure)",
+            check_big_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: oversize partial was not rejected\n");
+        return 1;
+    }
+    if (path_size(big_path.c_str()) >= 0) {
+        fprintf(stderr, "FAIL: oversize partial %s was not removed\n",
+            big_path.c_str());
+        return 1;
+    }
+    sleep(1);
+    std::string big_check_log = read_log_since(xfer_dir, big_check_log_start);
+    long clamped_off = 0;
+    char oversize_key[256];
+    snprintf(oversize_key, sizeof(oversize_key),
+        "using size %ld instead of %ld", expected_size,
+        expected_size + OVERSIZE_PAD);
+    if (!log_line_contains(big_check_log, big_fn, oversize_key) ||
+            !log_max_send_offset(big_check_log, big_fn, &clamped_off) ||
+            clamped_off != expected_size) {
+        fprintf(stderr,
+            "FAIL: unexpected server response to oversize partial "
+            "(expected=%ld off=%ld)\n", expected_size, clamped_off);
+        return 1;
+    }
+    char *recv_big_argv[] = {
+        (char *)self, (char *)"--recv-expect", (char *)RECV_DIR, sender_uid,
+        (char *)TXT_BIG, (char *)BIG_SRC, (char *)BIG_OUT, 0
+    };
+    if (run_phase("refetch after oversize partial removal",
+            recv_big_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: refetch after oversize partial removal failed\n");
+        return 1;
+    }
+    std::string big_resume_log = read_log_since(xfer_dir, big_check_log_start);
+    char off_zero_key[256];
+    snprintf(off_zero_key, sizeof(off_zero_key), "size %ld off 0",
+        expected_size);
+    if (!log_line_contains(big_resume_log, big_fn, off_zero_key) ||
+            !log_line_contains(big_resume_log, big_fn, "got frok")) {
+        fprintf(stderr, "FAIL: oversize partial was not refetched from 0\n");
+        return 1;
+    }
+    printf("  oversize partial removed and refetched from 0: %s\n",
+        big_fn.c_str());
 
     printf("All server attachment tests passed.\n");
     return 0;
