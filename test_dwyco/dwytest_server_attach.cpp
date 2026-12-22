@@ -37,10 +37,15 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <set>
+#include <signal.h>
+#include <sstream>
 #include <string>
+#include <vector>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static const char *SENDER_DIR = "/tmp/dwytest_server_attach_sender";
@@ -50,12 +55,17 @@ static const char *SMALL_SRC = "/tmp/dwytest_server_attach_small.bin";
 static const char *LARGE_SRC = "/tmp/dwytest_server_attach_large.bin";
 static const char *SMALL_OUT = "/tmp/dwytest_server_attach_small_out.bin";
 static const char *LARGE_OUT = "/tmp/dwytest_server_attach_large_out.bin";
+static const char *PARTIAL_SRC = "/tmp/dwytest_server_attach_partial.bin";
+static const char *PARTIAL_OUT = "/tmp/dwytest_server_attach_partial_out.bin";
 
 static const long SMALL_SIZE = 9000;
 static const long LARGE_SIZE = 1100000;
+static const long PARTIAL_SIZE = 1400000;
+static const long INTERRUPT_BYTES = 16384;
 
 static const char TXT_SMALL[] = "dwytest server attachment small";
 static const char TXT_LARGE[] = "dwytest server attachment large";
+static const char TXT_PARTIAL[] = "dwytest server attachment partial resume";
 
 static int g_login_done;
 static int g_login_failed;
@@ -416,6 +426,69 @@ send_main(int argc, char **argv)
     return ok ? 0 : 1;
 }
 
+static int
+send_one_main(int argc, char **argv)
+{
+    if (argc < 6) {
+        fprintf(stderr,
+            "usage: %s --send-one <sender_dir> <dest_uid_hex> <src> <text>\n",
+            argv[0]);
+        return 1;
+    }
+    const char *dir = argv[2];
+    char dest[64];
+    int dest_len = 0;
+    if (!uid_from_hex(argv[3], dest, sizeof(dest), &dest_len) ||
+            dest_len != 10) {
+        fprintf(stderr, "[sender] bad destination uid: %s\n", argv[3]);
+        return 1;
+    }
+    if (!boot(dir, "dwytest-server-attach-sender", 1)) {
+        fprintf(stderr, "[sender] boot failed\n");
+        return 1;
+    }
+    service_ms(2000);
+    int ok = send_attachment(dest, dest_len, argv[5], argv[4]);
+    service_ms(1000);
+    dwyco_exit();
+    printf("  sender done ok=%d\n", ok);
+    fflush(stdout);
+    return ok ? 0 : 1;
+}
+
+static int
+resume_send_main(int argc, char **argv)
+{
+    if (argc < 4) {
+        fprintf(stderr, "usage: %s --resume-send <sender_dir> <qid>\n",
+            argv[0]);
+        return 1;
+    }
+    const char *dir = argv[2];
+    const char *qid = argv[3];
+    g_send_success = 0;
+    g_send_fail = 0;
+    g_expected_qid_len = (int)strlen(qid);
+    if (g_expected_qid_len <= 0 ||
+            g_expected_qid_len >= (int)sizeof(g_expected_qid)) {
+        fprintf(stderr, "[sender] bad qid\n");
+        return 1;
+    }
+    memcpy(g_expected_qid, qid, (size_t)g_expected_qid_len + 1);
+    if (!boot(dir, "dwytest-server-attach-sender", 1)) {
+        fprintf(stderr, "[sender] resume boot failed\n");
+        return 1;
+    }
+    int got = srv_wait_for(
+        []() { return g_send_success != 0 || g_send_fail != 0; }, 180000);
+    int ok = got && g_send_success > 0 && g_send_fail == 0;
+    printf("  resumed qid=%s confirmed=%d success=%d fail=%d ok=%d\n",
+        qid, got, g_send_success, g_send_fail, ok);
+    fflush(stdout);
+    dwyco_exit();
+    return ok ? 0 : 1;
+}
+
 // ===== receiver mode =====
 
 static int
@@ -437,20 +510,32 @@ verify_attachment(const char *mid, const char *src, const char *out)
     return ok;
 }
 
+struct expected_att {
+    const char *text;
+    const char *src;
+    const char *out;
+    int got;
+};
+
 static int
-recv_main(int argc, char **argv)
+all_expected_got(const std::vector<expected_att> &exp)
 {
-    if (argc < 4) {
-        fprintf(stderr, "usage: %s --recv <recv_dir> <sender_uid_hex>\n",
-            argv[0]);
-        return 1;
+    for (size_t i = 0; i < exp.size(); i++) {
+        if (!exp[i].got)
+            return 0;
     }
-    const char *dir = argv[2];
+    return 1;
+}
+
+static int
+run_recv_expect(const char *dir, const char *sender_uid_hex,
+    std::vector<expected_att> &exp)
+{
     char sender_uid[64];
     int sender_uid_len = 0;
-    if (!uid_from_hex(argv[3], sender_uid, sizeof(sender_uid),
+    if (!uid_from_hex(sender_uid_hex, sender_uid, sizeof(sender_uid),
             &sender_uid_len) || sender_uid_len != 10) {
-        fprintf(stderr, "[recv] bad sender uid: %s\n", argv[3]);
+        fprintf(stderr, "[recv] bad sender uid: %s\n", sender_uid_hex);
         return 1;
     }
 
@@ -460,13 +545,11 @@ recv_main(int argc, char **argv)
     }
     service_ms(1000);
 
-    int got_small = 0;
-    int got_large = 0;
     int saw_unfetched = 0;
     int hard_fail = 0;
     int elapsed = 0;
 
-    while (elapsed < 180000 && !(got_small && got_large) && !hard_fail) {
+    while (elapsed < 180000 && !all_expected_got(exp) && !hard_fail) {
         // The whole point: the message must show up in the unfetched queue,
         // which is only populated from the server summary query. A direct
         // peer-to-peer message never appears here.
@@ -508,43 +591,41 @@ recv_main(int argc, char **argv)
                 continue;
             }
 
-            if (txt.eq(TXT_SMALL) && !got_small) {
+            for (size_t i = 0; i < exp.size(); i++) {
+                if (!txt.eq(exp[i].text) || exp[i].got)
+                    continue;
                 if (!has_att || !is_file) {
-                    printf("  [FAIL] small message not flagged as file att\n");
+                    printf("  [FAIL] message '%s' not flagged as file att\n",
+                        exp[i].text);
                     hard_fail = 1;
-                } else if (!verify_attachment(midbuf, SMALL_SRC, SMALL_OUT)) {
-                    printf("  [FAIL] small attachment did not match source\n");
+                } else if (!verify_attachment(midbuf, exp[i].src, exp[i].out)) {
+                    printf("  [FAIL] attachment for '%s' did not match source\n",
+                        exp[i].text);
                     hard_fail = 1;
                 } else {
-                    got_small = 1;
+                    exp[i].got = 1;
                 }
-            } else if (txt.eq(TXT_LARGE) && !got_large) {
-                if (!has_att || !is_file) {
-                    printf("  [FAIL] large message not flagged as file att\n");
-                    hard_fail = 1;
-                } else if (!verify_attachment(midbuf, LARGE_SRC, LARGE_OUT)) {
-                    printf("  [FAIL] large attachment did not match source\n");
-                    hard_fail = 1;
-                } else {
-                    got_large = 1;
-                }
+                break;
             }
 
             processed_msg(mid);
-            if (got_small && got_large)
+            if (all_expected_got(exp))
                 break;
         }
 
-        if (got_small && got_large)
+        if (all_expected_got(exp))
             break;
         srv_service_step(&elapsed);
     }
 
-    printf("  small=%d large=%d saw_unfetched=%d\n",
-        got_small, got_large, saw_unfetched);
+    for (size_t i = 0; i < exp.size(); i++) {
+        printf("  '%s'=%d", exp[i].text, exp[i].got);
+    }
+    printf(" saw_unfetched=%d\n", saw_unfetched);
+    fflush(stdout);
     dwyco_exit();
 
-    if (hard_fail || !got_small || !got_large) {
+    if (hard_fail || !all_expected_got(exp)) {
         fprintf(stderr, "server attachment round trip failed\n");
         return 1;
     }
@@ -558,7 +639,317 @@ recv_main(int argc, char **argv)
     return 0;
 }
 
+static int
+recv_main(int argc, char **argv)
+{
+    if (argc < 4) {
+        fprintf(stderr, "usage: %s --recv <recv_dir> <sender_uid_hex>\n",
+            argv[0]);
+        return 1;
+    }
+    std::vector<expected_att> exp;
+    if (strcmp(argv[1], "--recv") == 0) {
+        expected_att a = { TXT_SMALL, SMALL_SRC, SMALL_OUT, 0 };
+        expected_att b = { TXT_LARGE, LARGE_SRC, LARGE_OUT, 0 };
+        exp.push_back(a);
+        exp.push_back(b);
+    } else {
+        if (argc < 7 || (argc - 4) % 3 != 0) {
+            fprintf(stderr,
+                "usage: %s --recv-expect <recv_dir> <sender_uid_hex> "
+                "<text> <src> <out> ...\n", argv[0]);
+            return 1;
+        }
+        for (int i = 4; i + 2 < argc; i += 3) {
+            expected_att a = { argv[i], argv[i + 1], argv[i + 2], 0 };
+            exp.push_back(a);
+        }
+    }
+    return run_recv_expect(argv[2], argv[3], exp);
+}
+
 // ===== coordinator =====
+
+static long
+path_size(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+        return -1;
+    return (long)st.st_size;
+}
+
+static std::string
+xfer_log_path(const char *xfer_dir)
+{
+    return std::string(xfer_dir) + "/xfer.log";
+}
+
+static long
+log_size(const char *xfer_dir)
+{
+    long sz = path_size(xfer_log_path(xfer_dir).c_str());
+    return sz < 0 ? 0 : sz;
+}
+
+static std::string
+detect_xfer_dir()
+{
+    const char *env = getenv("DWYTEST_XFER_DIR");
+    if (env && *env)
+        return env;
+    static const char *candidates[] = {
+        "/tmp/MSGS",
+        "/home/dwight/local/db/MSGS",
+        "/home/dwight/oldlocal/cdcserv2-prod/db/MSGS",
+        0
+    };
+    std::string best;
+    time_t best_mtime = 0;
+    for (int i = 0; candidates[i]; i++) {
+        std::string dir = candidates[i];
+        if (access(dir.c_str(), W_OK) != 0)
+            continue;
+        std::string log = xfer_log_path(dir.c_str());
+        struct stat st;
+        if (stat(log.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+            continue;
+        if (st.st_mtime >= best_mtime) {
+            best_mtime = st.st_mtime;
+            best = dir;
+        }
+    }
+    return best.empty() ? "/tmp/MSGS" : best;
+}
+
+static std::string
+read_log_since(const char *xfer_dir, long offset)
+{
+    std::string path = xfer_log_path(xfer_dir);
+    FILE *f = fopen(path.c_str(), "rb");
+    if (!f)
+        return "";
+    if (fseek(f, offset, SEEK_SET) != 0) {
+        fclose(f);
+        return "";
+    }
+    std::string out;
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+        out.append(buf, n);
+    fclose(f);
+    return out;
+}
+
+static int
+log_line_contains(const std::string &log, const std::string &fn,
+    const std::string &needle)
+{
+    std::string key = fn + " " + needle;
+    std::istringstream iss(log);
+    std::string line;
+    while (std::getline(iss, line)) {
+        if (line.find(key) != std::string::npos)
+            return 1;
+    }
+    return 0;
+}
+
+static int
+log_line_long_after(const std::string &log, const std::string &fn,
+    const std::string &needle, long *value_out, int require_positive)
+{
+    std::string key = fn + " " + needle;
+    std::istringstream iss(log);
+    std::string line;
+    int found = 0;
+    while (std::getline(iss, line)) {
+        size_t pos = line.find(key);
+        if (pos == std::string::npos)
+            continue;
+        const char *p = line.c_str() + pos + key.length();
+        char *end = 0;
+        long v = strtol(p, &end, 10);
+        if (end == p)
+            continue;
+        if (require_positive && v <= 0)
+            continue;
+        *value_out = v;
+        found = 1;
+        if (require_positive)
+            break;
+    }
+    return found;
+}
+
+static int
+log_max_send_offset(const std::string &log, const std::string &fn,
+    long *off_out)
+{
+    std::string key = fn + " size ";
+    std::istringstream iss(log);
+    std::string line;
+    int found = 0;
+    long best = -1;
+    while (std::getline(iss, line)) {
+        size_t pos = line.find(key);
+        if (pos == std::string::npos)
+            continue;
+        const char *p = line.c_str() + pos + key.length();
+        char *end = 0;
+        strtol(p, &end, 10);
+        if (end == p)
+            continue;
+        const char *offp = strstr(end, " off ");
+        if (!offp)
+            continue;
+        offp += 5;
+        long off = strtol(offp, &end, 10);
+        if (end == offp)
+            continue;
+        if (off > best) {
+            best = off;
+            found = 1;
+        }
+    }
+    if (found)
+        *off_out = best;
+    return found;
+}
+
+static void
+collect_names(const char *dir, const char *suffix, std::set<std::string> *out)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+        return;
+    size_t sl = suffix ? strlen(suffix) : 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        std::string name(e->d_name);
+        if (sl > 0) {
+            if (name.size() < sl ||
+                    name.compare(name.size() - sl, sl, suffix) != 0)
+                continue;
+        }
+        out->insert(name);
+    }
+    closedir(d);
+}
+
+static int
+find_new_grown_file(const char *dir, const char *suffix,
+    const std::set<std::string> &known, long min_size,
+    std::string *name_out, long *size_out)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+        return 0;
+    size_t sl = suffix ? strlen(suffix) : 0;
+    long best = -1;
+    std::string best_name;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        std::string name(e->d_name);
+        if (sl > 0) {
+            if (name.size() < sl ||
+                    name.compare(name.size() - sl, sl, suffix) != 0)
+                continue;
+        }
+        if (known.count(name))
+            continue;
+        std::string full = std::string(dir) + "/" + name;
+        long sz = path_size(full.c_str());
+        if (sz >= min_size && sz > best) {
+            best = sz;
+            best_name = name;
+        }
+    }
+    closedir(d);
+    if (best < 0)
+        return 0;
+    *name_out = best_name;
+    *size_out = best;
+    return 1;
+}
+
+static int
+spawn_until_partial(const char *name, char *const argv[],
+    const char *watch_dir, const char *suffix,
+    const std::set<std::string> &known, long interrupt_bytes,
+    int timeout_ms, std::string *file_out, long *size_out)
+{
+    printf("--- %s (interrupt at %ld bytes) ---\n", name, interrupt_bytes);
+    fflush(stdout);
+    pid_t pid = spawn_subprocess(argv);
+    if (pid < 0)
+        return 0;
+    int elapsed = 0;
+    int ok = 0;
+    while (elapsed < timeout_ms) {
+        int status = 0;
+        pid_t r = waitpid(pid, &status, WNOHANG);
+        if (r == pid) {
+            fprintf(stderr,
+                "%s exited before reaching %ld bytes in %s (status=%d)\n",
+                name, interrupt_bytes, watch_dir,
+                WIFEXITED(status) ? WEXITSTATUS(status)
+                                  : 128 + WTERMSIG(status));
+            return 0;
+        }
+        std::string fn;
+        long sz = 0;
+        if (find_new_grown_file(watch_dir, suffix, known, interrupt_bytes,
+                &fn, &sz)) {
+            kill(pid, SIGKILL);
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            *file_out = fn;
+            *size_out = sz;
+            printf("  interrupted %s with %s at %ld bytes\n",
+                name, fn.c_str(), sz);
+            fflush(stdout);
+            ok = 1;
+            break;
+        }
+        usleep(5000);
+        elapsed += 5;
+    }
+    if (!ok) {
+        fprintf(stderr, "timeout waiting for partial in %s for %s\n",
+            watch_dir, name);
+        kill(pid, SIGKILL);
+        int status = 0;
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    }
+    return ok;
+}
+
+static int
+read_inprogress_qid(const char *dir, std::string *qfn_out)
+{
+    std::string p = std::string(dir) + "/inprogress";
+    DIR *d = opendir(p.c_str());
+    if (!d)
+        return 0;
+    std::string found;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        std::string n(e->d_name);
+        if (n.size() < 3 || n.compare(n.size() - 2, 2, ".q") != 0)
+            continue;
+        if (!found.empty()) {
+            closedir(d);
+            return 0;
+        }
+        found = n;
+    }
+    closedir(d);
+    if (found.empty())
+        return 0;
+    *qfn_out = found;
+    return 1;
+}
 
 static int
 run_phase(const char *name, char *const argv[], int wait_units)
@@ -585,7 +976,12 @@ main(int argc, char **argv)
         return prepare_main(argc, argv);
     if (argc > 1 && strcmp(argv[1], "--send") == 0)
         return send_main(argc, argv);
-    if (argc > 1 && strcmp(argv[1], "--recv") == 0)
+    if (argc > 1 && strcmp(argv[1], "--send-one") == 0)
+        return send_one_main(argc, argv);
+    if (argc > 1 && strcmp(argv[1], "--resume-send") == 0)
+        return resume_send_main(argc, argv);
+    if (argc > 1 && (strcmp(argv[1], "--recv") == 0 ||
+            strcmp(argv[1], "--recv-expect") == 0))
         return recv_main(argc, argv);
 
     printf("Dwyco server-routed attachment test\n");
@@ -596,14 +992,18 @@ main(int argc, char **argv)
     unlink(LARGE_SRC);
     unlink(SMALL_OUT);
     unlink(LARGE_OUT);
+    unlink(PARTIAL_SRC);
+    unlink(PARTIAL_OUT);
 
     if (!write_attachment(SMALL_SRC, SMALL_SIZE, 0x11) ||
-            !write_attachment(LARGE_SRC, LARGE_SIZE, 0x5a)) {
+            !write_attachment(LARGE_SRC, LARGE_SIZE, 0x5a) ||
+            !write_attachment(PARTIAL_SRC, PARTIAL_SIZE, 0x33)) {
         fprintf(stderr, "could not write test attachments\n");
         return 1;
     }
     if (file_hash64(SMALL_SRC, NULL) == 0 ||
-            file_hash64(LARGE_SRC, NULL) == 0) {
+            file_hash64(LARGE_SRC, NULL) == 0 ||
+            file_hash64(PARTIAL_SRC, NULL) == 0) {
         fprintf(stderr, "could not hash test attachments\n");
         return 1;
     }
@@ -646,6 +1046,11 @@ main(int argc, char **argv)
         return 1;
     }
 
+    std::string xfer_dir_str = detect_xfer_dir();
+    const char *xfer_dir = xfer_dir_str.c_str();
+    printf("  xfer storage dir=%s\n", xfer_dir);
+    fflush(stdout);
+
     // Only now does the receiver come online and pull from the server.
     char *recv_argv[] = {
         (char *)self, (char *)"--recv", (char *)RECV_DIR, sender_uid, 0
@@ -654,6 +1059,103 @@ main(int argc, char **argv)
         fprintf(stderr, "FAIL: receiver phase failed\n");
         return 1;
     }
+
+    long up_log_start = log_size(xfer_dir);
+    std::set<std::string> known_parts;
+    collect_names(xfer_dir, ".part", &known_parts);
+    char *send_part_argv[] = {
+        (char *)self, (char *)"--send-one", (char *)SENDER_DIR, recv_uid,
+        (char *)PARTIAL_SRC, (char *)TXT_PARTIAL, 0
+    };
+    std::string part_fn;
+    long part_at_kill = 0;
+    if (!spawn_until_partial("start partial send to server", send_part_argv,
+            xfer_dir, ".part", known_parts, INTERRUPT_BYTES, 120000,
+            &part_fn, &part_at_kill)) {
+        fprintf(stderr, "FAIL: could not interrupt partial upload\n");
+        return 1;
+    }
+    sleep(2);
+    std::string qid;
+    if (!read_inprogress_qid(SENDER_DIR, &qid)) {
+        fprintf(stderr, "FAIL: no persisted inprogress message after interrupt\n");
+        return 1;
+    }
+    printf("  interrupted upload part=%s bytes=%ld qid=%s\n",
+        part_fn.c_str(), part_at_kill, qid.c_str());
+    fflush(stdout);
+
+    char *resume_send_argv[] = {
+        (char *)self, (char *)"--resume-send", (char *)SENDER_DIR,
+        (char *)qid.c_str(), 0
+    };
+    if (run_phase("resume partial send to server", resume_send_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: partial send resume failed\n");
+        return 1;
+    }
+    std::string upload_att = part_fn.substr(0, part_fn.size() - 5);
+    std::string up_log = read_log_since(xfer_dir, up_log_start);
+    long restart_off = 0, recv_ok_size = 0;
+    if (!log_line_contains(up_log, upload_att, "recv fail ") ||
+            !log_line_long_after(up_log, upload_att, "locked recv restart ",
+                &restart_off, 1) ||
+            restart_off < INTERRUPT_BYTES - 4096 ||
+            !log_line_long_after(up_log, upload_att, "recv ok ",
+                &recv_ok_size, 1) ||
+            recv_ok_size <= restart_off) {
+        fprintf(stderr,
+            "FAIL: server did not resume partial upload %s "
+            "(interrupted=%ld restart_off=%ld recv_ok=%ld)\n",
+            upload_att.c_str(), part_at_kill, restart_off, recv_ok_size);
+        return 1;
+    }
+    printf("  upload resume OK: %s interrupted=%ld restart_off=%ld final=%ld\n",
+        upload_att.c_str(), part_at_kill, restart_off, recv_ok_size);
+    fflush(stdout);
+
+    std::string xfer_subdir = std::string(RECV_DIR) + "/xfer";
+    mkdir(xfer_subdir.c_str(), 0755);
+    std::set<std::string> known_pulls;
+    collect_names(xfer_subdir.c_str(), 0, &known_pulls);
+    long down_log_start = log_size(xfer_dir);
+    char *recv_part_argv[] = {
+        (char *)self, (char *)"--recv-expect", (char *)RECV_DIR, sender_uid,
+        (char *)TXT_PARTIAL, (char *)PARTIAL_SRC, (char *)PARTIAL_OUT, 0
+    };
+    std::string pull_fn;
+    long pull_at_kill = 0;
+    if (!spawn_until_partial("start partial read from server", recv_part_argv,
+            xfer_subdir.c_str(), 0, known_pulls, INTERRUPT_BYTES, 120000,
+            &pull_fn, &pull_at_kill)) {
+        fprintf(stderr, "FAIL: could not interrupt partial download\n");
+        return 1;
+    }
+    sleep(2);
+
+    char *recv_resume_argv[] = {
+        (char *)self, (char *)"--recv-expect", (char *)RECV_DIR, sender_uid,
+        (char *)TXT_PARTIAL, (char *)PARTIAL_SRC, (char *)PARTIAL_OUT, 0
+    };
+    if (run_phase("resume partial read from server", recv_resume_argv, 5000) != 0) {
+        fprintf(stderr, "FAIL: partial read resume failed\n");
+        return 1;
+    }
+    std::string down_log = read_log_since(xfer_dir, down_log_start);
+    long send_off = 0;
+    if (!log_max_send_offset(down_log, pull_fn, &send_off) ||
+            send_off < pull_at_kill - 4096 ||
+            send_off >= PARTIAL_SIZE + 24 ||
+            !log_line_contains(down_log, pull_fn, "send done") ||
+            !log_line_contains(down_log, pull_fn, "got frok")) {
+        fprintf(stderr,
+            "FAIL: server did not resume partial download %s "
+            "(interrupted=%ld send_off=%ld)\n",
+            pull_fn.c_str(), pull_at_kill, send_off);
+        return 1;
+    }
+    printf("  download resume OK: %s interrupted=%ld send_off=%ld\n",
+        pull_fn.c_str(), pull_at_kill, send_off);
+    fflush(stdout);
 
     printf("All server attachment tests passed.\n");
     return 0;
