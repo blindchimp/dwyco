@@ -979,6 +979,10 @@ Page {
         anchors.centerIn: Overlay.overlay
         width: Math.min(Math.max(implicitWidth, mm(70)), Overlay.overlay.width - mm(4))
 
+        footer: DialogButtonBox {
+            defaultStandardButton: DialogButtonBox.Cancel
+        }
+
         ColumnLayout {
             spacing: mm(1)
             width: parent.width

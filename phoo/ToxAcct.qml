@@ -1221,6 +1221,8 @@ function doUnshare(row) {
 
                 Button {
                     text: "Cancel"
+                    focus: true
+                    highlighted: true
                     onClicked: {
                         pendingRow = null
                         unshareConfirmDlg.close()
@@ -1377,6 +1379,8 @@ function doUnshare(row) {
 
                 Button {
                     text: "Cancel"
+                    focus: true
+                    highlighted: true
                     onClicked: savePwDlg.close()
                 }
 
@@ -1441,6 +1445,8 @@ function doUnshare(row) {
 
                 Button {
                     text: "Cancel"
+                    focus: true
+                    highlighted: true
                     onClicked: {
                         importPath = ""
                         importPw = ""
@@ -1500,6 +1506,8 @@ function doUnshare(row) {
 
                 Button {
                     text: "Cancel"
+                    focus: true
+                    highlighted: true
                     onClicked: createNewConfirmDlg.close()
                 }
 
@@ -1554,6 +1562,8 @@ function doUnshare(row) {
 
                 Button {
                     text: "Cancel"
+                    focus: true
+                    highlighted: true
                     onClicked: deleteConfirmDlg.close()
                 }
 
@@ -1641,6 +1651,8 @@ function doUnshare(row) {
 
                 Button {
                     text: "Cancel"
+                    focus: true
+                    highlighted: true
                     onClicked: {
                         pendingUseRow = null
                         usePwInput.text = ""

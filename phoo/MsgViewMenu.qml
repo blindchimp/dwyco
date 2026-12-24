@@ -10,12 +10,13 @@ Menu {
     transformOrigin: Menu.TopRight
     MenuItem {
         property bool queued: mid.length > 0 ? core.is_queued_message(mid) : false
-        text: queued ? "Cancel send" : "Trash msg"
+        enabled: queued || !fav
+        text: queued ? "Cancel send" : (fav ? "Trash msg (favorite)" : "Trash msg")
         onTriggered: {
             if(queued) {
                 confirm_cancel_send.text = "Cancel sending this message to " + core.uid_to_name(uid) + "? The unsent message will be DELETED."
                 confirm_cancel_send.visible = true
-            } else {
+            } else if(!fav && !core.get_fav_message(mid)) {
                 core.set_tag_message(mid, "_trash")
                 themsglist.reload_model()
                 stack.pop()

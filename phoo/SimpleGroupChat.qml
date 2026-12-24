@@ -413,20 +413,18 @@ Page {
                                 confirm_delete.text = "Delete ALL messages from " + core.uid_to_name(chatbox.to_uid) + "?"
                                 confirm_delete.visible = true
                             }
-                            MessageDialog {
+                            MessageYN {
                                 id: confirm_delete
                                 title: "Bulk delete?"
-                                icon: StandardIcon.Question
                                 text: "Delete ALL messages from user?"
                                 informativeText: "This removes FAVORITE messages too."
-                                standardButtons: StandardButton.Yes | StandardButton.No
-                                onYes: {
+                                onYesClicked: {
                                     core.delete_user(chatbox.to_uid)
                                     themsglist.reload_model()
                                     close()
                                     stack.pop()
                                 }
-                                onNo: {
+                                onNoClicked: {
                                     close()
                                 }
                             }
