@@ -4,9 +4,9 @@
 if [ ! -d "$NDK" ]
 then
 if [ "$(uname)" = "Darwin" ]; then
-    export NDK=~/Library/Android/sdk/ndk/21.3.6528147
+    export NDK=~/Library/Android/sdk/ndk/30.0.16248370
 else
-    export NDK=~/Android/Sdk/ndk/21.3.6528147
+    export NDK=~/Android/Sdk/ndk/30.0.16248370
 fi
 fi
 echo $NDK
