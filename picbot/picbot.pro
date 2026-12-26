@@ -13,6 +13,7 @@ D = $${OUT_PWD}/../bld
 
 LIBS += \
 $${D}/cdc32/libcdc32.a \
+$${D}/toxd/libtoxd.a \
 $${D}/vc/libvc.a \
 $${D}/crypto8/libcrypto8.a \
 $${D}/dwcls/libdwcls.a \
