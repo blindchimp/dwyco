@@ -796,6 +796,30 @@ MMChannel::get_serviced_channels_server()
     return cl;
 }
 
+int
+MMChannel::attachment_download_in_progress(const vc& fn)
+{
+    if(fn.is_nil())
+        return 0;
+    int n = MMChannels.num_elems();
+    for(int i = 0; i < n; ++i)
+    {
+        MMChannel *mc = MMChannels[i];
+        if(!mc)
+            continue;
+        if(mc->remote_filename != fn)
+            continue;
+        int m = mc->simple_protos.num_elems();
+        for(int j = 0; j < m; ++j)
+        {
+            sproto *s = mc->simple_protos[j];
+            if(s && s->trans == recv_attachment_pull)
+                return 1;
+        }
+    }
+    return 0;
+}
+
 
 DwString
 MMChannel::get_string_id()
