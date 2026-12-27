@@ -146,6 +146,11 @@ target_link_libraries(dwytest_msg PRIVATE ${BASELIBS})
 add_executable(dwytest_attach dwytest_attach.cpp dwyco_new_msg.cpp)
 target_link_libraries(dwytest_attach PRIVATE ${BASELIBS})
 
+# Server-routed attachment delivery. Forces zap/always_server, sends while
+# the receiver is offline, and verifies the receiver fetches from the server.
+add_executable(dwytest_server_attach dwytest_server_attach.cpp dwyco_new_msg.cpp)
+target_link_libraries(dwytest_server_attach PRIVATE ${BASELIBS})
+
 # Profiles: one client sets a profile, the other fetches it. Spawns itself.
 add_executable(dwytest_profile dwytest_profile.cpp dwyco_new_msg.cpp)
 target_link_libraries(dwytest_profile PRIVATE ${BASELIBS})
@@ -204,7 +209,7 @@ foreach(server_free_target
     set_tests_properties(${server_free_target} PROPERTIES LABELS "server-free")
 endforeach()
 
-foreach(account_target dwytest_local dwytest_settings dwytest_media_state dwytest_vidcap_raw dwytest_zap dwytest_users dwytest_tags dwytest_msg dwytest_attach dwytest_profile dwytest_calls dwytest_chat)
+foreach(account_target dwytest_local dwytest_settings dwytest_media_state dwytest_vidcap_raw dwytest_zap dwytest_users dwytest_tags dwytest_msg dwytest_attach dwytest_server_attach dwytest_profile dwytest_calls dwytest_chat)
     add_test(NAME ${account_target} COMMAND ${account_target})
     set_tests_properties(${account_target} PROPERTIES
         LABELS "server"
