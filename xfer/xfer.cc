@@ -368,6 +368,9 @@ get_read_locked_file(vc filename)
         fl.l_len = 0;
         if(fcntl(fd, F_SETLK, &fl) == -1)
         {
+            int save_errno = errno;
+            close(fd);
+            errno = save_errno;
             dolog_sys("open read lock fail");
             return -1;
         }

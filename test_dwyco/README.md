@@ -36,7 +36,7 @@ Tests are split into two labels:
 | Label | Tests | Needs |
 |-------|-------|-------|
 | `server-free` | the 5 list binaries, `dwytest_list`, `dwytest_utils` | nothing |
-| `server` | `dwytest_local`, `dwytest_settings`, `dwytest_media_state`, `dwytest_users`, `dwytest_tags`, `dwytest_msg`, `dwytest_attach`, `dwytest_profile`, `dwytest_calls`, `dwytest_chat` | a running server; a writable client dir |
+| `server` | `dwytest_local`, `dwytest_settings`, `dwytest_media_state`, `dwytest_users`, `dwytest_tags`, `dwytest_msg`, `dwytest_attach`, `dwytest_server_attach`, `dwytest_profile`, `dwytest_calls`, `dwytest_chat` | a running server; a writable client dir |
 
 `dwytest_local` reads `DWYTEST_DIR`, `DWYTEST_PEER` and `DWYTEST_SEED` from
 the environment when the corresponding arguments are not on the command line,
@@ -374,6 +374,19 @@ restriction on either function.
   `DWYCO_MSG_IDX_ASSOC_UID` and `dwyco_get_tagged_mids`' uid column are
   **hex**. Easy to get wrong; both are asserted.
 - `DWYCO_MSG_IDX_IS_SENT` is nil (not `"0"`) for a received message.
+
+### `dwytest_server_attach` — Server-Routed Attachment Delivery
+
+`dwytest_server_attach` exercises messages carrying attachments through the
+**server** path rather than direct peer-to-peer delivery. The sender sets
+`zap/always_server=1` before login and send, and the receiver is not running
+at all while the sender sends, so the direct path cannot be used. The
+receiver later logs in, asserts the messages appeared in the unfetched
+(server) queue, fetches them and verifies both a small (< 10KB) and a large
+(> 1MB) attachment byte-for-byte against the originals. Both client
+directories are wiped at the start and their accounts are prepared in a
+separate phase, so the test is repeatable and does not depend on a cached
+sender directory.
 
 ### `dwytest_calls` — Call / Channel State
 
@@ -947,6 +960,7 @@ test_dwyco/
 ├── dwytest_tags.cpp            # message tagging, incl. hand-built gi fixtures
 ├── dwytest_msg.cpp             # received-message API (spawns a 2nd client)
 ├── dwytest_attach.cpp          # attachments, views, forwarding (spawns a 2nd client)
+├── dwytest_server_attach.cpp   # server-routed attachment delivery (2 clients)
 ├── dwytest_profile.cpp         # profiles (spawns a 2nd client)
 ├── dwytest_calls.cpp           # call/channel state, pals-only, callback registration
 ├── dwytest_chat.cpp             # chat server, chat context, chat queue, user lobbies
