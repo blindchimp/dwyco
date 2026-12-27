@@ -535,7 +535,7 @@ dirth_send_get2(vc id, vc which, QckDone d)
 }
 
 void
-dirth_send_store(vc id, vc recipients, vc msg, vc no_group, vc no_self, QckDone d)
+dirth_send_store(vc id, vc recipients, vc msg, vc no_group, vc no_self, vc idempotency_key, QckDone d)
 {
     QckMsg m;
 
@@ -546,6 +546,8 @@ dirth_send_store(vc id, vc recipients, vc msg, vc no_group, vc no_self, QckDone 
     m[QSTORE_MSG] = msg;
     m[QSTORE_NO_GROUP] = no_group;
     m[QSTORE_NO_SELF] = no_self;
+    if(!idempotency_key.is_nil())
+        m[QSTORE_IDEMPOTENCY_KEY] = idempotency_key;
     if(recipients.num_elems() == 1)
     {
         vc port;
