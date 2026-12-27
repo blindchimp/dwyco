@@ -1,12 +1,12 @@
 # this script just builds one debug apk for phoo
-QTDIR=$HOME/Qt/6.11.2/android_x86_64
+QTDIR=$HOME/Qt/6.12.1/android_x86_64
 export PATH=$QTDIR/bin:$PATH
 if [ "$(uname)" = "Darwin" ]; then
     SDK_ROOT="$HOME/Library/Android/sdk"
-    NDK_PATH="$SDK_ROOT/ndk/28.2.13676358"
+    NDK_PATH="$SDK_ROOT/ndk/30.0.16248370"
 else
     SDK_ROOT="$HOME/Android/Sdk"
-    NDK_PATH="$SDK_ROOT/ndk/28.2.13676358"
+    NDK_PATH="$SDK_ROOT/ndk/30.0.16248370"
 fi
 rm -rf /tmp/r
 

@@ -339,16 +339,19 @@ vclh_sf_material(vc other_pub, vc key_out)
 vc
 dh_store_and_forward_get_key(vc sfpack, vc our_material)
 {
+    if(sfpack.type() != VC_VECTOR)
+        return vcnil;
+
     if(sfpack.num_elems() < 2)
+        return vcnil;
+    if(our_material.type() != VC_VECTOR)
         return vcnil;
 
     SecByteBlock akey(EphDH->AgreedValueLength());
-    if(our_material.type() != VC_VECTOR)
-        return vcnil;
+
     if(our_material[DH_STATIC_PRIVATE].type() != VC_STRING)
         return vcnil;
-    if(sfpack.type() != VC_VECTOR)
-        return vcnil;
+
     if(sfpack[1].type() != VC_STRING)
         return vcnil;
     if(sfpack[0].type() != VC_STRING)
