@@ -6,6 +6,8 @@
 ; You can obtain one at https://mozilla.org/MPL/2.0/.
 */
 #include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +36,23 @@ static const char *Botfiles;
 static SimpleSql *Iplog;
 static int Throttle = 3;
 static int Freebie_interval = 300;
+
+static void
+log_msg(const char *fmt, ...)
+{
+    time_t now = time(0);
+    struct tm tm_buf;
+    localtime_r(&now, &tm_buf);
+    char tbuf[32];
+    strftime(tbuf, sizeof(tbuf), "%Y-%m-%d %H:%M:%S", &tm_buf);
+    fprintf(stderr, "%s randobot[%d]: ", tbuf, (int)getpid());
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
 
 // note: instead of using qt database stuff, we'll just the
 // internal database stuff in cdc32 since we are statically linking
@@ -138,6 +157,7 @@ struct rando_sql : public SimpleSql
         }
         catch(...)
         {
+            log_msg("FATAL: schema migration failed, rolling back");
             rollback_transaction();
             throw;
         }
@@ -189,7 +209,10 @@ dwyco_db_login_result(const char *str, int what)
     if(what != 0)
     {}//dwyco_switch_to_chat_server(0);
     else
+    {
+        log_msg("FATAL: login failed: %s", str ? str : "");
         exit(1);
+    }
 }
 
 static
@@ -197,6 +220,7 @@ void
 DWYCOCALLCONV
 dwyco_emergency(int what, int must_exit, const char *msg)
 {
+    log_msg("EMERGENCY: what=%d must_exit=%d msg=%s", what, must_exit, msg ? msg : "");
     if(what == DWYCO_EMERGENCY_GENERAL_PANIC)
         ::abort();
     exit(0);
@@ -596,6 +620,7 @@ do_rando(vc huid)
     }
     catch(...)
     {
+        log_msg("ERROR: do_rando failed for uid=%s, rolling back", (const char *)huid);
         D->rollback_transaction();
         return 0;
     }
@@ -824,6 +849,7 @@ do_freebie(vc huid)
     }
     catch(...)
     {
+        log_msg("ERROR: do_freebie failed for uid=%s, rolling back", (const char *)huid);
         D->rollback_transaction();
         return 0;
     }
@@ -1023,10 +1049,16 @@ backfill_hash2()
 
             QByteArray h2 = fnhash2(fn);
             if(h2.length() == 0)
+            {
+                log_msg("WARN: backfill_hash2 failed to hash file=%s, skipping", (const char *)fn);
                 continue;
+            }
             vc exists = D->sql_simple("select 1 from randos where hash2 = ?1", h2.constData());
             if(exists.num_elems() != 0)
+            {
+                log_msg("WARN: backfill_hash2 duplicate hash2=%s for file=%s, skipping", h2.constData(), (const char *)fn);
                 continue;
+            }
             D->sql_simple("update randos set hash2 = ?2 where filename = ?1", fn, h2.constData());
             D->sql_simple("update sent_to set hash2 = ?2 where hash = ?1 and hash2 is null", hash, h2.constData());
             D->sql_simple("update sent_freebie set hash2 = ?2 where hash = ?1 and hash2 is null", hash, h2.constData());
@@ -1040,7 +1072,9 @@ backfill_hash2()
     }
     catch(...)
     {
+        log_msg("FATAL: backfill_hash2 failed, rolling back");
         D->rollback_transaction();
+        exit(1);
     }
 }
 
@@ -1079,6 +1113,7 @@ update_hashes()
     }
     catch(...)
     {
+        log_msg("ERROR: update_hashes failed, rolling back");
         D->rollback_transaction();
     }
 
@@ -1094,12 +1129,18 @@ main(int argc, char *argv[])
     {
         printf("OWD %s\n", owd);
         if(chdir(owd) == -1)
+        {
+            log_msg("FATAL: chdir(%s) failed", owd);
             exit(1);
+        }
     }
     if(access("stop", F_OK) == 0)
         exit(0);
     if(argc < 4)
+    {
+        log_msg("FATAL: missing arguments (argc=%d)", argc);
         exit(1);
+    }
     signal(SIGPIPE, SIG_IGN);
 	alarm(3600);
     int fd = open("/dev/urandom", O_RDONLY);
@@ -1122,6 +1163,7 @@ main(int argc, char *argv[])
         Iplog = new SimpleSql(iplog);
         if(!Iplog->init())
         {
+            log_msg("WARN: failed to init iplog db %s, continuing without it", iplog);
             delete Iplog;
             Iplog = 0;
         }
@@ -1168,9 +1210,15 @@ main(int argc, char *argv[])
     int was_online = 0;
     unlink("stopped");
 
+    log_msg("starting: botfiles=%s reviewer_only=%d throttle=%d freebie_interval=%d uid=%s",
+            Botfiles, Reviewer_only, Throttle, Freebie_interval, My_uid.toHex().constData());
+
     D = new rando_sql;
     if(!D->init())
+    {
+        log_msg("FATAL: failed to init rando.sql");
         exit(1);
+    }
     D->set_cache_size(10000);
     backfill_hash2();
     if(Reviewer_only)
@@ -1316,6 +1364,8 @@ main(int argc, char *argv[])
                 hash2 = fnhash2(b.constData());
             if(hash2.isEmpty())
             {
+                log_msg("ERROR: failed to compute hash2 for mid=%s file=%s, dropping",
+                        mid.constData(), actual_b.constData());
                 unlink(actual_b.constData());
                 HANDLE_MSG(mid);
                 continue;

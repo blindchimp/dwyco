@@ -133,4 +133,4 @@ create index if not exists ip2_idx on iplog2(ip);
 create index if not exists ip2_id_idx on iplog2(id);
 SQL
 
-./randobot "" "" "$PICS" "$IPLOG" 3 25200 sim
+./randobot "" "" "$PICS" "$IPLOG" 3 25200 sim 2>> randobot.log
