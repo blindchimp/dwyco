@@ -1215,14 +1215,38 @@ mainwinform::refresh_theme_colors()
     if(umodel)
         decorate_users();
 
-    // Re-polish/re-apply stylesheets so cached colors in dock headers,
-    // toolbars, statusbars, table headers, input boxes, and floating windows
-    // update immediately after a live OS light/dark mode switch.
-    const QString own_ss = styleSheet();
-    if(!own_ss.isEmpty())
+    // Re-apply the base stylesheet with explicit live Base/Text colors so
+    // QStyleSheetStyle doesn't retain stale cached colors on QLineEdit,
+    // QTextEdit, QListView, or QTreeView after a live OS theme switch.
+    // Only bake in the palette colors when QApplication::palette() agrees
+    // with the reported colorScheme (on Linux they can arrive separately).
+    static QString base_ss;
+    if(base_ss.isNull())
+        base_ss = styleSheet();
+
+    if(!base_ss.isEmpty())
     {
-        setStyleSheet(QString());
-        setStyleSheet(own_ss);
+        const QPalette pal = QApplication::palette();
+        const QColor base_col = pal.color(QPalette::Active, QPalette::Base);
+        const QColor text_col = pal.color(QPalette::Active, QPalette::Text);
+        const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
+        const bool pal_dark = base_col.lightnessF() < 0.5;
+        const bool scheme_matches =
+            (scheme == Qt::ColorScheme::Unknown) ||
+            (scheme == Qt::ColorScheme::Dark && pal_dark) ||
+            (scheme == Qt::ColorScheme::Light && !pal_dark);
+
+        if(scheme_matches)
+        {
+            const QString ss = base_ss + QStringLiteral(
+                "\nQLineEdit { background-color: %1; color: %2; }"
+                "\nQTextEdit { background-color: %1; color: %2; }"
+                "\nQListView { background-color: %1; color: %2; }"
+                "\nQTreeView { background-color: %1; color: %2; }")
+                .arg(base_col.name(), text_col.name());
+            if(styleSheet() != ss)
+                setStyleSheet(ss);
+        }
     }
 
     const QWidgetList tops = QApplication::topLevelWidgets();
@@ -1230,11 +1254,6 @@ mainwinform::refresh_theme_colors()
     {
         if(!w)
             continue;
-        if(QStyle *st = w->style())
-        {
-            st->unpolish(w);
-            st->polish(w);
-        }
         const QList<QWidget *> children = w->findChildren<QWidget *>();
         for(QWidget *c : children)
         {
@@ -1242,29 +1261,27 @@ mainwinform::refresh_theme_colors()
                 continue;
             if(QAbstractScrollArea *sa = qobject_cast<QAbstractScrollArea *>(c))
             {
-                if(QStyle *cst = sa->style())
-                {
-                    cst->unpolish(sa);
-                    cst->polish(sa);
-                }
                 if(sa->viewport())
                     sa->viewport()->update();
                 sa->update();
             }
-            else if(qobject_cast<QLineEdit *>(c) ||
-                    qobject_cast<QStatusBar *>(c) ||
+            else if(qobject_cast<QStatusBar *>(c) ||
                     qobject_cast<QToolBar *>(c) ||
                     qobject_cast<QMenuBar *>(c) ||
                     qobject_cast<QDockWidget *>(c) ||
                     qobject_cast<QTabBar *>(c) ||
-                    qobject_cast<QHeaderView *>(c) ||
-                    qobject_cast<QLabel *>(c))
+                    qobject_cast<QHeaderView *>(c))
             {
                 if(QStyle *cst = c->style())
                 {
                     cst->unpolish(c);
                     cst->polish(c);
                 }
+                c->update();
+            }
+            else if(qobject_cast<QLineEdit *>(c) ||
+                    qobject_cast<QLabel *>(c))
+            {
                 c->update();
             }
         }
@@ -1279,15 +1296,11 @@ mainwinform::event(QEvent *event)
 {
     bool ret = QMainWindow::event(event);
     if(event->type() == QEvent::ApplicationPaletteChange ||
-       event->type() == QEvent::PaletteChange ||
        event->type() == QEvent::ThemeChange)
     {
-        static int last_dark = -1;
         static bool refresh_queued = false;
-        int cur_dark = ui_is_dark_bg() ? 1 : 0;
-        if(cur_dark != last_dark && !refresh_queued)
+        if(!refresh_queued)
         {
-            last_dark = cur_dark;
             refresh_queued = true;
             QTimer::singleShot(0, this, [this]() {
                 refresh_queued = false;
