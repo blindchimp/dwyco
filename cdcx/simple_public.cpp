@@ -553,6 +553,8 @@ html_from_data(QByteArray quid, QString name, QString chat, DwOString picfn)
     no_img = (no_img == 0);
     if(!is_trivia(quid))
         chat = strip_html(chat);
+    else
+        chat = ui_fix_html_contrast(chat);
     if(no_img)
     {
         ret = nm + QString(" : ") + chat;
