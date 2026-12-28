@@ -166,8 +166,6 @@ public slots:
     void on_actionUpdate_info_triggered(bool);
     void on_actionBrowse_saved_msgs_triggered(bool);
 
-    void on_actionHow_to_buy_a_subscription_triggered(bool);
-
     void on_actionShow_Profile_Grid_triggered(bool);
     void on_actionShow_Directory_triggered(bool);
     void on_actionShow_Public_Chat_triggered(bool);

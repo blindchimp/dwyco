@@ -1962,13 +1962,6 @@ mainwinform::on_actionShow_Ignore_List_triggered(bool)
 }
 
 void
-mainwinform::on_actionHow_to_buy_a_subscription_triggered(bool)
-{
-    QDesktopServices::openUrl(QUrl("http://www.dwyco.com/order.html"));
-}
-
-
-void
 mainwinform::on_usertree_view_doubleClicked(const QModelIndex& idx)
 {
     QByteArray uid = sort_proxy_model.data(idx, Qt::UserRole).toByteArray();
@@ -3360,51 +3353,6 @@ dwyco_video_display(int ui_id, void *vimg, int cols, int rows, int depth)
     }
     Mainwinform-> emit video_display(ui_id, qi);
 }
-
-#if 0
-void
-DWYCOCALLCONV
-dwyco_unregister(int what, const char *msg, int, void *)
-{
-    DwOString a(msg);
-    int i;
-    if((i = a.find(":")) != DwOString::npos)
-        a.remove(0, i + 1);
-#ifndef ICUII_CHAT
-    // in cdcx, when the trial period expires, nothing happens
-    // except the advanced features become unusable
-    if(what == DWYCO_UNREG_TRIAL_EXPIRED)
-    {
-        // maybe do something local here
-        // update status bar
-        Mainwinform->lic_status->setText(ui_colored_html("Trial Expired", ui_red(QPalette::Window)));
-        return;
-    }
-#endif
-    QMessageBox mb(QMessageBox::Critical, "Subscription Required", a.c_str());
-    QAbstractButton *bsb = mb.addButton("Buy Subscription...", QMessageBox::AcceptRole);
-    QAbstractButton *rcb = mb.addButton("Enter Subscription Code...", QMessageBox::AcceptRole);
-    QAbstractButton *eb = mb.addButton("Quit program...", QMessageBox::RejectRole);
-    mb.exec();
-    if(mb.clickedButton() == rcb)
-    {
-        entercodeform e;
-        e.exec();
-        DieDieDie = 1;
-    }
-    else if(mb.clickedButton() == eb)
-    {
-        DieDieDie = 1;
-    }
-    else if(mb.clickedButton() == bsb)
-    {
-        QDesktopServices::openUrl(QUrl("http://www.dwyco.com/order.html"));
-        DieDieDie = 1;
-    }
-    else
-        cdcxpanic("bogus return");
-}
-#endif
 
 void
 DWYCOCALLCONV
