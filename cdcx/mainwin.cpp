@@ -41,6 +41,8 @@
 #include <QMenuBar>
 #include <QDockWidget>
 #include <QAbstractItemView>
+#include <QAbstractScrollArea>
+#include <QLineEdit>
 
 #include <time.h>
 #include "ui_mainwin.h"
@@ -1214,11 +1216,14 @@ mainwinform::refresh_theme_colors()
         decorate_users();
 
     // Re-polish/re-apply stylesheets so cached colors in dock headers,
-    // toolbars, statusbars, table headers, and floating windows update
-    // immediately after a live OS light/dark mode switch.
+    // toolbars, statusbars, table headers, input boxes, and floating windows
+    // update immediately after a live OS light/dark mode switch.
     const QString own_ss = styleSheet();
     if(!own_ss.isEmpty())
+    {
+        setStyleSheet(QString());
         setStyleSheet(own_ss);
+    }
 
     const QWidgetList tops = QApplication::topLevelWidgets();
     for(QWidget *w : tops)
@@ -1235,18 +1240,19 @@ mainwinform::refresh_theme_colors()
         {
             if(!c)
                 continue;
-            if(QAbstractItemView *iv = qobject_cast<QAbstractItemView *>(c))
+            if(QAbstractScrollArea *sa = qobject_cast<QAbstractScrollArea *>(c))
             {
-                if(QStyle *cst = iv->style())
+                if(QStyle *cst = sa->style())
                 {
-                    cst->unpolish(iv);
-                    cst->polish(iv);
+                    cst->unpolish(sa);
+                    cst->polish(sa);
                 }
-                if(iv->viewport())
-                    iv->viewport()->update();
-                iv->update();
+                if(sa->viewport())
+                    sa->viewport()->update();
+                sa->update();
             }
-            else if(qobject_cast<QStatusBar *>(c) ||
+            else if(qobject_cast<QLineEdit *>(c) ||
+                    qobject_cast<QStatusBar *>(c) ||
                     qobject_cast<QToolBar *>(c) ||
                     qobject_cast<QMenuBar *>(c) ||
                     qobject_cast<QDockWidget *>(c) ||
