@@ -82,6 +82,7 @@ public:
     ~mainwinform();
     void load_users();
     void decorate_users();
+    void refresh_theme_colors();
     void decorate_user(const DwOString& uid);
     void handle_animate_uid(const DwOString& uid, const DwOString& icon, int toggle);
     void handle_animate_uid_font(const DwOString& uid, int what, int toggle);

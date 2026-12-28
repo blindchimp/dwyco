@@ -11,6 +11,7 @@
 #include <QMessageBox>
 #include "ui_composer.h"
 #include "composer.h"
+#include "uicolors.h"
 #include "dlli.h"
 #include "player.h"
 #include "dwstr.h"
@@ -690,7 +691,7 @@ dwyco_msg_send_callback_multiple(int /*id*/, int what, const char *recip, int re
     {
         c->ui.statusbar->showMessage("Send OK.");
         it->setCheckState(Qt::Unchecked);
-        it->setForeground(QBrush("green"));
+        it->setForeground(QBrush(ui_green()));
         QString txt = it->text();
         txt.prepend("+");
         it->setText(txt);
@@ -703,7 +704,7 @@ dwyco_msg_send_callback_multiple(int /*id*/, int what, const char *recip, int re
     {
 
         //c->ui.statusbar->showMessage();
-        it->setForeground(QBrush("red"));
+        it->setForeground(QBrush(ui_red()));
         QString txt = it->text();
         txt.prepend("-");
         it->setText(txt);
@@ -916,7 +917,7 @@ composer::on_actionSend_Message_triggered(bool)
             // filter out our own uid in case we are on our own pal list
             if(duid == My_uid)
                 continue;
-            it->setForeground(QBrush("black"));
+            it->setForeground(QBrush());
             struct sender *s = new struct sender;
             s->uid = duid;
             s->cvp = vp;

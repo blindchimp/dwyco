@@ -19,6 +19,7 @@
 #include <unistd.h>
 #endif
 #include "simple_public.h"
+#include "uicolors.h"
 #include "ui_simple_public.h"
 #include "adminw.h"
 #include "mainwin.h"
@@ -318,7 +319,7 @@ simple_public::chat_server_event(int online)
     if(!online)
     {
 
-        append_msg_to_textedit("<br><font color=#ff0000>Disconnected, click on a lobby name in the lobby list to reconnect</font><br>", ui->text_display, "");
+        append_msg_to_textedit("<br>" + ui_colored_html("Disconnected, click on a lobby name in the lobby list to reconnect", ui_red()) + "<br>", ui->text_display, "");
 
         cursor_to_bottom(ui->text_display);
     }
@@ -532,15 +533,15 @@ html_from_data(QByteArray quid, QString name, QString chat, DwOString picfn)
     DwOString dduid = uid;
     if(uid_attrs_has_attr(dduid, "ui-god"))
     {
-        nm.prepend("<font color=#ff0000><sup>admin</sup></font>");
+        nm.prepend(ui_colored_html("<sup>admin</sup>", ui_red()));
     }
     else if(uid_attrs_has_attr(dduid, "ui-demigod"))
     {
-        nm.prepend("<font color=#ff00ff><sup>mod</sup></font>");
+        nm.prepend(ui_colored_html("<sup>mod</sup>", ui_magenta()));
     }
     else if(uid_attrs_has_attr(dduid, "ui-subgod"))
     {
-        nm.prepend("<font color=#ff00ff><sup>owner</sup></font>");
+        nm.prepend(ui_colored_html("<sup>owner</sup>", ui_magenta()));
     }
 
     QString imghtml = QString("<img src = \"%1\">").arg(picfn.c_str());
@@ -668,36 +669,36 @@ void simple_public::chat_event(int cmd,int id, QByteArray uid, QString name, QVa
         }
         else if(name == "ui-trial-block")
         {
-            append_msg_to_textedit(QString("<font color=\"#ff0000\">Trial expired: %1").arg(data.toString()),
+            append_msg_to_textedit(QString("<font color=\"%1\">Trial expired: %2").arg(ui_red().name(), data.toString()),
                                    ui->text_display, "");
             cursor_to_bottom(ui->text_display);
         }
         else  if(name == "ui-regcode-block")
         {
-            append_msg_to_textedit(QString("<font color=\"#ff0000\">Subscription code problem: %1").arg(data.toString()),
+            append_msg_to_textedit(QString("<font color=\"%1\">Subscription code problem: %2").arg(ui_red().name(), data.toString()),
                                    ui->text_display, "");
             cursor_to_bottom(ui->text_display);
         }
         else if(name == "ui-global-block")
         {
-            append_msg_to_textedit("<font color=\"#ff0000\">You have been blocked from using the service.",
+            append_msg_to_textedit(QString("<font color=\"%1\">You have been blocked from using the service.").arg(ui_red().name()),
                                    ui->text_display, "");
             cursor_to_bottom(ui->text_display);
         }
         else if(name == "ui-full")
         {
-            append_msg_to_textedit("<font color=\"#ff0000\">Sorry, the server is full, try a different one.</font>", ui->text_display, "");
+            append_msg_to_textedit(ui_colored_html("Sorry, the server is full, try a different one.", ui_red()), ui->text_display, "");
             cursor_to_bottom(ui->text_display);
 
         }
         else if(name == "ui-pw-bad")
         {
-            append_msg_to_textedit("<font color=\"#ff0000\">Password incorrect.</font>", ui->text_display, "");
+            append_msg_to_textedit(ui_colored_html("Password incorrect.", ui_red()), ui->text_display, "");
             cursor_to_bottom(ui->text_display);
         }
         else if(name == "ui-blocked")
         {
-            append_msg_to_textedit("<font color=\"#ff0000\">You have been blocked from using this server.",
+            append_msg_to_textedit(QString("<font color=\"%1\">You have been blocked from using this server.").arg(ui_red().name()),
                                    ui->text_display, "");
             // in this case, we have a list of qvariants
             // corresponding to DWYCO_BLOCK_REC*. prolly ought to change it to a
