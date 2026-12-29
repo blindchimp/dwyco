@@ -6,6 +6,7 @@
 ; License, v. 2.0. If a copy of the MPL was not distributed with this file,
 ; You can obtain one at https://mozilla.org/MPL/2.0/.
 */
+#include <stdlib.h>
 #include <QTextTable>
 #include <QTime>
 #include <QTextCursor>
@@ -98,7 +99,7 @@ gen_date(DWYCO_SAVED_MSG_LIST l, int row)
         return "";
     if(type != DWYCO_TYPE_INT)
         return "before 1999";
-    seconds = atol(val);
+    seconds = atoll(val);
 
     QDateTime qt = QDateTime::fromSecsSinceEpoch(seconds);
     QString t = qt.toString("M/yyyy");

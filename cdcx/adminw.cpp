@@ -8,6 +8,7 @@
 */
 #include "adminw.h"
 #include "ui_adminw.h"
+#include <stdlib.h>
 #include <QIcon>
 #include <QHeaderView>
 #include <QDateTime>
@@ -139,7 +140,7 @@ get_time_item(DWYCO_LIST v, const char *col)
         return 0;
     if(type != DWYCO_TYPE_INT)
         return 0;
-    time_t tm = atol(val);
+    time_t tm = atoll(val);
     QDateTime qdt;
     qdt.setSecsSinceEpoch(tm);
 
@@ -150,7 +151,7 @@ static
 QTableWidgetItem *
 get_time_item(QList<QVariant> v, const char *col)
 {
-    time_t tm = v[atoi(col)].toInt();
+    time_t tm = v[atoi(col)].toLongLong();
     QDateTime qdt;
     qdt.setSecsSinceEpoch(tm);
 

@@ -1162,7 +1162,7 @@ import_remote_mi(const vc& remote_uid)
         const vc res = s.sql_simple("select max(logical_clock) from gi");
         if(res[0][0].type() == VC_INT)
         {
-            long lc = (long)res[0][0];
+            int64_t lc = (long long)res[0][0];
             update_global_logical_clock(lc);
         }
         const vc newtombs = s.sql_simple("insert or ignore into main.msg_tomb select * from mi2.msg_tomb returning mid");
@@ -2032,13 +2032,13 @@ sql_attachment_already_received(const vc& att_name)
     return 1;
 }
 
-long
+int64_t
 sql_get_max_logical_clock()
 {
     const vc res = sql_simple("select max(logical_clock) from gi");
     if(res[0][0].type() != VC_INT)
         return 0;
-    return (long)res[0][0];
+    return (long long)res[0][0];
 }
 
 // what we need here is a "what was the system time locally of
@@ -2066,7 +2066,7 @@ sql_has_msg_recently(vc uid, long num_seconds)
     // drifted apart.
     if(res.num_elems() != 1)
         return false;
-    int64_t mlc = (long)res[0][0];
+    int64_t mlc = (long long)res[0][0];
     int64_t diff = diff_logical_clock(mlc);
     // diff should be positive, but if it isn't, it isn't
     // a big deal

@@ -6545,7 +6545,7 @@ dwyco_get_user_list2(DWYCO_USER_LIST *list_out, int *nelems_out)
 
 DWYCOEXPORT
 int
-dwyco_get_updated_uids(DWYCO_USER_LIST *list_out, long time)
+dwyco_get_updated_uids(DWYCO_USER_LIST *list_out, long long time)
 {
     vc& ret = *new vc(VC_VECTOR);
     ret = sql_uid_updated_since(time);
@@ -6598,7 +6598,7 @@ dwyco_get_message_index2(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid, 
 
 DWYCOEXPORT
 int
-dwyco_get_new_message_index(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid, long logical_clock)
+dwyco_get_new_message_index(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid, long long logical_clock)
 {
     vc u(VC_BSTRING, uid, len_uid);
     vc tmp = msg_idx_get_new_msgs(u, logical_clock);

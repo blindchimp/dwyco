@@ -168,7 +168,7 @@ update_global_logical_clock(int64_t lc)
 void
 boost_logical_clock()
 {
-    long tmplc;
+    int64_t tmplc;
     try {
         qmsgsql::sql_start_transaction();
         tmplc = sql_get_max_logical_clock();
@@ -768,7 +768,7 @@ resume_qmsg()
     Chat_ports = vc(VC_TREE);
 
     //init_qmsg_sql();
-    long tmplc = sql_get_max_logical_clock();
+    int64_t tmplc = sql_get_max_logical_clock();
     if(tmplc > Logical_clock)
         Logical_clock = tmplc + 1;
     Cur_ignore = get_local_ignore();
@@ -2270,11 +2270,11 @@ query_done(vc m, void *, vc, ValidPtr)
 
         if(!Mid_to_logical_clock.contains(mid))
         {
-            long lc;
+            int64_t lc;
             if(v[QM_LOGICAL_CLOCK].is_nil())
                 lc = ++Logical_clock;
             else
-                lc = (long)v[QM_LOGICAL_CLOCK];
+                lc = (long long)v[QM_LOGICAL_CLOCK];
             if(Logical_clock > lc)
                 lc = ++Logical_clock;
             else if(lc > Logical_clock)
@@ -2407,7 +2407,7 @@ store_direct(MMChannel *m, vc msg, void *)
         }
         else
         {
-            long rclock = (long)msg[QQM_MSG_VEC][QQM_BODY_LOGICAL_CLOCK];
+            int64_t rclock = (long long)msg[QQM_MSG_VEC][QQM_BODY_LOGICAL_CLOCK];
             if(rclock > Logical_clock)
             {
                 Logical_clock = rclock + 1;
@@ -3097,9 +3097,9 @@ boost_clock(vc mi)
 {
     if(mi.num_elems() > 0 && !mi[0][QM_IDX_LOGICAL_CLOCK].is_nil())
     {
-        if((long)mi[0][QM_IDX_LOGICAL_CLOCK] > Logical_clock)
+        if((long long)mi[0][QM_IDX_LOGICAL_CLOCK] > Logical_clock)
         {
-            Logical_clock = (long)mi[0][QM_IDX_LOGICAL_CLOCK] + 1;
+            Logical_clock = (long long)mi[0][QM_IDX_LOGICAL_CLOCK] + 1;
         }
     }
 
@@ -3259,7 +3259,7 @@ date_vector()
     v[4] = tm.Second();
     // note: this needs to be fixed so that internally all vc's are 64 bit
     // even in 32bit environments
-    v[5] = (long)t;
+    v[5] = (long long)t;
     return v;
 }
 

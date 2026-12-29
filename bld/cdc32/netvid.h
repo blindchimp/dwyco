@@ -219,8 +219,8 @@ private:
 
     vc tubeid;
     // in bytes
-    long total_sent;
-    long total_recv;
+    long long total_sent;
+    long long total_recv;
 public:
     vc mklog(cvcr = vcnil, cvcr = vcnil, cvcr = vcnil, cvcr = vcnil,
              cvcr = vcnil, cvcr = vcnil, cvcr = vcnil, cvcr = vcnil);

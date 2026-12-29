@@ -6,6 +6,7 @@
 ; License, v. 2.0. If a copy of the MPL was not distributed with this file,
 ; You can obtain one at https://mozilla.org/MPL/2.0/.
 */
+#include <stdlib.h>
 #include <QDateTime>
 #include <QImage>
 #include <QColor>
@@ -89,7 +90,7 @@ msglist_model::data ( const QModelIndex & index, int role ) const
         if(type_out != DWYCO_TYPE_INT)
             return QVariant();
         //return QVariant(QString(out));
-        QDateTime q(QDateTime::fromSecsSinceEpoch(atol(out)));
+        QDateTime q(QDateTime::fromSecsSinceEpoch(atoll(out)));
         return QVariant(q);
     }
     else if(role == Qt::ForegroundRole)

@@ -708,7 +708,7 @@ void simple_public::chat_event(int cmd,int id, QByteArray uid, QString name, QVa
             // really have that level of easy introspection. so we just do it by
             // hand here.
             QList<QVariant> br = data.toList();
-            time_t unblock_time = br[1].toInt();
+            time_t unblock_time = br[1].toLongLong();
             QString reason = br[4].toString();
             QDateTime ubt = QDateTime::fromSecsSinceEpoch(unblock_time);
             QString msg = QString("Block is in effect until %1<br>Reason: %2")
