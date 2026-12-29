@@ -194,7 +194,7 @@ reload_conv_list()
 }
 
 void
-reload_conv_list_since(long time)
+reload_conv_list_since(long long time)
 {
     Conv_sort_proxy->setDynamicSortFilter(false);
     TheConvListModel->reload_possible_changes(time);

@@ -48,6 +48,7 @@ public:
 	operator double() const ;
 	operator int() const ;
 	operator long() const ;
+	operator long long() const ;
 	operator const char *() const ;
     //operator int64_t() const;
 

@@ -32,7 +32,7 @@ vc_int::vc_int(long long i2) {i = i2;}
 vc_int::~vc_int() { }
 
 vc_int::operator long() const {
-    if(sizeof(long) <= sizeof(i))
+    if(sizeof(long) >= sizeof(i))
 		return i;
     if(i > LONG_MAX || i < LONG_MIN)
     {
@@ -42,7 +42,7 @@ vc_int::operator long() const {
         return i;
 }
 vc_int::operator int () const {
-    if(sizeof(int) <= sizeof(i))
+    if(sizeof(int) >= sizeof(i))
 		return i;
 	if(i > INT_MAX || i < INT_MIN)
 	{
@@ -60,7 +60,7 @@ vc_int::operator void *() const {
 }
 vc_int::operator double() const {return (double)i; }
 vc_int::operator long long() const {
-    if(sizeof(long long) <= sizeof(i))
+    if(sizeof(long long) >= sizeof(i))
         return i;
     if(i > LLONG_MAX || i < LLONG_MIN)
     {

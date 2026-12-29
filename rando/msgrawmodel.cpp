@@ -55,7 +55,7 @@ static QSet<QByteArray> Manual_fetch;
 
 extern QMultiMap<QByteArray,QLoc> Hash_to_loc;
 extern QMap<QByteArray,QByteArray> Hash_to_review;
-extern QMap<QByteArray,long> Hash_to_max_lc;
+extern QMap<QByteArray,long long> Hash_to_max_lc;
 
 static QMap<QByteArray,QByteArray> Mid_to_hash;
 
@@ -642,7 +642,7 @@ msglist_raw::reload_model(int force)
         dwyco_list qm(msg_idx);
         if(qm.rows() > 0)
         {
-            long curlc = qm.get_long(0, DWYCO_MSG_IDX_LOGICAL_CLOCK);
+            long long curlc = qm.get_long(0, DWYCO_MSG_IDX_LOGICAL_CLOCK);
             DWYCO_MSG_IDX nmi;
             dwyco_get_new_message_index(&nmi, buid.constData(), buid.length(), curlc);
             simple_scoped qnmi(nmi);

@@ -65,7 +65,7 @@ public:
     void remove_uid_from_model(const QByteArray& uid);
     Conversation * add_uid_to_model(const QByteArray& uid);
     void redecorate();
-    void reload_possible_changes(long time);
+    void reload_possible_changes(long long time);
 
     void set_all_selected(bool);
     void obliterate_all_selected();

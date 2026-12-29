@@ -77,7 +77,7 @@ public:
         else
             return false;
     }
-    long get_long(int row, const char *col) {
+    long long get_long(int row, const char *col) {
         const char *val;
         int len;
         int type;
@@ -85,13 +85,13 @@ public:
             return 0;
         if(type == DWYCO_TYPE_INT)
         {
-            return atol(val);
+            return atoll(val);
         }
         else
             return 0;
     }
 
-    long get_long(const char *col) {
+    long long get_long(const char *col) {
         return get_long(0, col);
     }
 
@@ -147,7 +147,7 @@ public:
         else
             return false;
     }
-    long get_long(int row, const char *col) {
+    long long get_long(int row, const char *col) {
         const char *val;
         int len;
         int type;
@@ -155,13 +155,13 @@ public:
             throw -1;
         if(type == DWYCO_TYPE_INT)
         {
-            return atol(val);
+            return atoll(val);
         }
         else
             throw -1;
     }
 
-    long get_long(const char *col) {
+    long long get_long(const char *col) {
         return get_long(0, col);
     }
 

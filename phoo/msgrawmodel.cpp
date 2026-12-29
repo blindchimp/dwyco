@@ -609,7 +609,7 @@ msglist_raw::reload_model(int force)
         dwyco_list qm(msg_idx);
         if(qm.rows() > 0)
         {
-            long curlc = qm.get_long(0, DWYCO_MSG_IDX_LOGICAL_CLOCK);
+            long long curlc = qm.get_long(0, DWYCO_MSG_IDX_LOGICAL_CLOCK);
             DWYCO_MSG_IDX nmi;
             dwyco_get_new_message_index(&nmi, buid.constData(), buid.length(), curlc);
             simple_scoped qnmi(nmi);

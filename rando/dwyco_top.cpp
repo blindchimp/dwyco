@@ -128,7 +128,7 @@ int DwycoCore::Android_migrate;
 
 QMultiMap<QByteArray, QLoc> Hash_to_loc;
 QMap<QByteArray,QByteArray> Hash_to_review;
-QMap<QByteArray, long> Hash_to_max_lc;
+QMap<QByteArray, long long> Hash_to_max_lc;
 
 // this just downloads the current servers2 file from
 // a website using whatever dns is setup for dwyco.com.
@@ -1969,7 +1969,7 @@ DwycoCore::init()
                 DWYCO_SAVED_MSG_LIST sml;
                 QByteArray u = QByteArray::fromHex(stml.get<QByteArray>(i, DWYCO_MSG_IDX_ASSOC_UID));
                 QByteArray mid = stml.get<QByteArray>(i, DWYCO_MSG_IDX_MID);
-                long lc = stml.get_long(i, DWYCO_MSG_IDX_LOGICAL_CLOCK);
+                long long lc = stml.get_long(i, DWYCO_MSG_IDX_LOGICAL_CLOCK);
                 if(dwyco_get_saved_message(&sml, u.constData(), u.length(), mid.constData()))
                 {
                     simple_scoped ssml(sml);
@@ -2007,7 +2007,7 @@ DwycoCore::init()
                                     {
                                         Hash_to_loc.insert(hh, loca);
                                     }
-                                    long v = Hash_to_max_lc.value(hh, 0);
+                                    long long v = Hash_to_max_lc.value(hh, 0);
                                     if(lc > v)
                                         Hash_to_max_lc.insert(hh, lc);
 

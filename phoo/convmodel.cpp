@@ -435,7 +435,7 @@ ConvListModel::remove_uid_from_model(const QByteArray& uid)
 }
 
 void
-ConvListModel::reload_possible_changes(long time)
+ConvListModel::reload_possible_changes(long long time)
 {
     DWYCO_LIST ul;
     if(!dwyco_get_updated_uids(&ul, time))

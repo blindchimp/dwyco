@@ -52,7 +52,7 @@ static QSet<QByteArray> Manual_fetch;
 
 extern QMultiMap<QByteArray,QLoc> Hash_to_loc;
 extern QMap<QByteArray,QByteArray> Hash_to_review;
-extern QMap<QByteArray,long> Hash_to_max_lc;
+extern QMap<QByteArray,long long> Hash_to_max_lc;
 
 static QMap<QByteArray,QByteArray> Mid_to_hash;
 
@@ -664,8 +664,8 @@ msglist_model::lessThan(const QModelIndex& source_left, const QModelIndex& sourc
     if(hr.length() == 0)
         return false;
 
-    long lcl = m->hash_to_effective_lc(hl);
-    long lcr = m->hash_to_effective_lc(hr);
+    long long lcl = m->hash_to_effective_lc(hl);
+    long long lcr = m->hash_to_effective_lc(hr);
     if(lcl == 0 || lcr == 0)
     {
         // hack, no review yet, just use the logical clock for sorting
@@ -822,7 +822,7 @@ msglist_raw::reload_model(int force)
         dwyco_list qm(msg_idx);
         if(qm.rows() > 0)
         {
-            long curlc = qm.get_long(DWYCO_MSG_IDX_LOGICAL_CLOCK);
+            long long curlc = qm.get_long(DWYCO_MSG_IDX_LOGICAL_CLOCK);
             DWYCO_MSG_IDX nmi;
             dwyco_get_new_message_index(&nmi, buid.constData(), buid.length(), curlc);
             simple_scoped qnmi(nmi);
@@ -1184,7 +1184,7 @@ hash_has_tag(QByteArray hash, const char *tag)
 }
 
 
-long
+long long
 msglist_raw::hash_to_effective_lc(const QByteArray& hash)
 {
     return Hash_to_max_lc.value(QByteArray::fromHex(hash), 0);

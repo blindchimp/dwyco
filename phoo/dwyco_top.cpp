@@ -215,7 +215,7 @@ reload_conv_list()
 }
 
 void
-reload_conv_list_since(long time)
+reload_conv_list_since(long long time)
 {
     Conv_sort_proxy->setDynamicSortFilter(false);
     TheConvListModel->reload_possible_changes(time);
@@ -4787,8 +4787,8 @@ DwycoCore::export_conversation(QString uid, qint64 unix_time)
     // backwards to end up with the newest message at the bottom of the file.
     for(int i = num_msgs - 1; i >= 0; --i)
     {
-        long msg_date = qmi.get_long(i, DWYCO_MSG_IDX_DATE);
-        if(msg_date <= (long)unix_time)
+        long long msg_date = qmi.get_long(i, DWYCO_MSG_IDX_DATE);
+        if(msg_date <= unix_time)
             continue;
 
         QByteArray mid = qmi.get<QByteArray>(i, DWYCO_MSG_IDX_MID);

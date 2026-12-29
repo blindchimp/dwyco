@@ -2066,12 +2066,15 @@ sql_has_msg_recently(vc uid, long num_seconds)
     // drifted apart.
     if(res.num_elems() != 1)
         return false;
-    int64_t mlc = (long long)res[0][0];
-    int64_t diff = diff_logical_clock(mlc);
-    // diff should be positive, but if it isn't, it isn't
-    // a big deal
-    if(diff < num_seconds)
-        return true;
+    if(!res[0][0].is_nil())
+    {
+        int64_t mlc = (long long)res[0][0];
+        int64_t diff = diff_logical_clock(mlc);
+        // diff should be positive, but if it isn't, it isn't
+        // a big deal
+        if(diff < num_seconds)
+            return true;
+    }
     const vc res2 = sql_simple("select max(date) from gi where assoc_uid = ?1 and is_sent isnull", huid);
     if(res2.num_elems() != 1)
         return false;
