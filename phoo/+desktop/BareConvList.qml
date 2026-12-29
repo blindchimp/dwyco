@@ -18,12 +18,29 @@ Item {
     //anchors.fill: parent
     property bool multiselect_mode : false
     property var model
+    property string current_uid: ""
 
    signal uid_selected(string uid, string action)
 
     function star_fun(b) {
         console.log("convlist star")
         ConvListModel.pal_all_selected(b)
+    }
+
+    // the list view's currentIndex is just a row number; when the model
+    // re-sorts or rows are inserted/removed behind the scenes that row can
+    // become a different conversation. keep the highlight pinned to the
+    // conversation that is actually being displayed.
+    function sync_current_uid() {
+        if (current_uid === "")
+            return
+        var i = listView2.model.get_by_uid(current_uid)
+        if (i >= 0) {
+            if (listView2.currentIndex !== i)
+                listView2.currentIndex = i
+        } else if (listView2.currentIndex !== -1) {
+            listView2.currentIndex = -1
+        }
     }
 
    Component {
@@ -197,19 +214,31 @@ Item {
    Component.onCompleted: {
        model = ConvListModel
        bare_conv_list.uid_selected.connect(top_dispatch.uid_selected)
+       current_uid = top_dispatch.last_uid_selected
+       sync_current_uid()
    }
 
    onVisibleChanged: {
        multiselect_mode = false
+       sync_current_uid()
    }
 
    Connections {
        target: top_dispatch
        function onUid_selected(uid, action) {
-           var i
-           i = listView2.model.get_by_uid(uid)
-           listView2.currentIndex = i
+           bare_conv_list.current_uid = uid
+           bare_conv_list.sync_current_uid()
        }
+   }
+
+   Connections {
+       target: ConvListModel
+       function onLayoutChanged() { bare_conv_list.sync_current_uid() }
+       function onRowsInserted(parent, first, last) { bare_conv_list.sync_current_uid() }
+       function onRowsRemoved(parent, first, last) { bare_conv_list.sync_current_uid() }
+       function onRowsMoved(parent, start, end, destination, row) { bare_conv_list.sync_current_uid() }
+       function onModelReset() { bare_conv_list.sync_current_uid() }
+       function onDataChanged(topLeft, bottomRight, roles) { bare_conv_list.sync_current_uid() }
    }
    
    Rectangle {
