@@ -22,5 +22,5 @@ do
     -DANDROID_STL=c++_shared \
     -DCMAKE_BUILD_TYPE=Release \
     -G Ninja
-  cmake --build "$BUILD_DIR/$ABI"
+  cmake --build "$BUILD_DIR/$ABI" --parallel
 done

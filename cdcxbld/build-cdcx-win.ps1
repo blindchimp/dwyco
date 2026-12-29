@@ -2,7 +2,8 @@ param(
     [string]$QtRoot = "C:\Qt",
     [string]$QtFlavor = "msvc2022_64",
     [string]$BuildDir = "c:\users\dwight\build-cdcx",
-    [string]$BuildType = "Release"
+    [string]$BuildType = "Release",
+    [int]$Jobs = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -83,7 +84,17 @@ if ($LASTEXITCODE -ne 0) {
     throw "CMake configure failed with exit code $LASTEXITCODE"
 }
 
-& cmake --build $BuildDir
+# Use CMake's generator-agnostic parallel option. With no explicit job count,
+# --parallel uses CMAKE_BUILD_PARALLEL_LEVEL or the native tool's default
+# (Ninja defaults to CPU count + 2).
+$buildArgs = @("--build", $BuildDir, "--parallel")
+if ($Jobs -gt 0) {
+    Write-Host "Parallel jobs: $Jobs"
+    $buildArgs += $Jobs
+} else {
+    Write-Host "Parallel jobs: default"
+}
+& cmake @buildArgs
 if ($LASTEXITCODE -ne 0) {
     throw "Build failed with exit code $LASTEXITCODE"
 }
