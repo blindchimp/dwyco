@@ -53,7 +53,7 @@ for ABI in $ABIS; do
         -DBUILD_SHARED_LIBS=OFF \
         -DSODIUM_DISABLE_TESTS=ON \
         -GNinja
-    cmake --build "$SODIUM_SRC/build-$ABI"
+    cmake --build "$SODIUM_SRC/build-$ABI" --parallel
     # robinlinden/libsodium-cmake has no install target; copy manually
     mkdir -p "$PREFIX/lib" "$PREFIX/include"
     cp "$SODIUM_SRC/build-$ABI/libsodium.a" "$PREFIX/lib/"
@@ -83,7 +83,7 @@ for ABI in $ABIS; do
         -DTC_SRC="$TC_SRC" \
         -DSODIUM_INCLUDE_DIR="$PREFIX/include" \
         -GNinja
-    cmake --build "$TC_BUILD"
+    cmake --build "$TC_BUILD" --parallel
     cmake --install "$TC_BUILD"
 done
 

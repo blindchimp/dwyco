@@ -2,7 +2,8 @@ param(
     [string]$QtRoot = "C:\Qt",
     [string]$QtFlavor = "msvc2022_64",
     [string]$BuildDir = "c:\users\dwight\build-cdcx",
-    [string]$BuildType = "Release"
+    [string]$BuildType = "Release",
+    [int]$Jobs = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -62,28 +63,82 @@ if (-not (Test-Path $BuildDir)) {
     New-Item -ItemType Directory -Path $BuildDir | Out-Null
 }
 
-# Update buildtime.h
-& (Join-Path $srcDir "dumptime.exe") (Join-Path $srcDir "main.cpp") (Join-Path $srcDir "buildtime.h")
-if ($LASTEXITCODE -ne 0) {
-    throw "dumptime.exe failed with exit code $LASTEXITCODE"
+# Only run CMake configure when the build tree is missing/incomplete or the
+# requested build type changed. Re-running configure on every invocation
+# rewrites .qt/qml_imports/CDC-X_conf.cmake, which makes CMake AUTOGEN think
+# the UI/moc outputs are stale and forces a full rebuild of CDC-X. Ninja will
+# still automatically re-run CMake if any CMakeLists.txt or .cmake input
+# changes.
+$buildNinja = Join-Path $BuildDir "build.ninja"
+$cacheFile = Join-Path $BuildDir "CMakeCache.txt"
+$needsConfigure = -not ((Test-Path $buildNinja) -and (Test-Path $cacheFile))
+if (-not $needsConfigure) {
+    $cacheTypeLine = Select-String -Path $cacheFile -Pattern '^CMAKE_BUILD_TYPE:STRING=(.*)$' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $cachedBuildType = if ($cacheTypeLine) { $cacheTypeLine.Matches[0].Groups[1].Value.Trim() } else { "" }
+    if ($cachedBuildType -ne $BuildType) {
+        Write-Host "Build type changed from '$cachedBuildType' to '$BuildType'; reconfiguring."
+        $needsConfigure = $true
+    }
 }
 
-# Configure with forward-slash paths for CMake
-$qmakeCmake = (Join-Path $qtDir "bin\qmake.exe") -replace '\\', '/'
-$srcCmake = $srcDir -replace '\\', '/'
-$buildCmake = $BuildDir -replace '\\', '/'
+if ($needsConfigure) {
+    # Configure with forward-slash paths for CMake
+    $qmakeCmake = (Join-Path $qtDir "bin\qmake.exe") -replace '\\', '/'
+    $srcCmake = $srcDir -replace '\\', '/'
+    $buildCmake = $BuildDir -replace '\\', '/'
 
-& (Join-Path $qtDir "bin\qt-cmake.bat") `
-    "-DQT_QMAKE_EXECUTABLE=$qmakeCmake" `
-    "-DCMAKE_BUILD_TYPE=$BuildType" `
-    -S $srcCmake `
-    -B $buildCmake `
-    -G Ninja
-if ($LASTEXITCODE -ne 0) {
-    throw "CMake configure failed with exit code $LASTEXITCODE"
+    & (Join-Path $qtDir "bin\qt-cmake.bat") `
+        "-DQT_QMAKE_EXECUTABLE=$qmakeCmake" `
+        "-DCMAKE_BUILD_TYPE=$BuildType" `
+        -S $srcCmake `
+        -B $buildCmake `
+        -G Ninja
+    if ($LASTEXITCODE -ne 0) {
+        throw "CMake configure failed with exit code $LASTEXITCODE"
+    }
+} else {
+    Write-Host "Build tree already configured; skipping CMake configure."
 }
 
-& cmake --build $BuildDir
+# Check whether there is any actual build work before touching buildtime.h.
+# Previously this script always ran dumptime.exe first, which touched main.cpp
+# and bumped buildtime.h on every invocation, forcing a full rebuild even when
+# nothing had changed (the main.cpp touch also invalidates CMake AUTOGEN and
+# rebuilds all UI consumers).
+$ninjaExe = Join-Path $QtRoot "Tools\Ninja\ninja.exe"
+if (-not (Test-Path $ninjaExe)) {
+    $ninjaExe = "ninja"
+}
+$buildTimeHeader = Join-Path $srcDir "buildtime.h"
+$dryRunOutput = & $ninjaExe -C $BuildDir -n 2>$null | Out-String
+if ($LASTEXITCODE -ne 0) {
+    throw "Ninja dry run failed with exit code $LASTEXITCODE"
+}
+$needsBuild = ($dryRunOutput -notmatch "no work to do") -or (-not (Test-Path $buildTimeHeader))
+
+if (-not $needsBuild) {
+    Write-Host "No source changes; CDC-X is up to date."
+    return
+}
+
+# Refresh the embedded build timestamp only when an actual build will happen.
+# Write buildtime.h directly instead of using dumptime.exe, since dumptime.exe
+# also touches main.cpp (unnecessary for CMake and costly with AUTOGEN).
+$stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds().ToString()
+$buildTimeText = "#define BUILDTIME `"$stamp`"`n"
+[System.IO.File]::WriteAllText($buildTimeHeader, $buildTimeText, (New-Object System.Text.ASCIIEncoding))
+
+# Use CMake's generator-agnostic parallel option. With no explicit job count,
+# --parallel uses CMAKE_BUILD_PARALLEL_LEVEL or the native tool's default
+# (Ninja defaults to CPU count + 2).
+$buildArgs = @("--build", $BuildDir, "--parallel")
+if ($Jobs -gt 0) {
+    Write-Host "Parallel jobs: $Jobs"
+    $buildArgs += $Jobs
+} else {
+    Write-Host "Parallel jobs: default"
+}
+& cmake @buildArgs
 if ($LASTEXITCODE -ne 0) {
     throw "Build failed with exit code $LASTEXITCODE"
 }

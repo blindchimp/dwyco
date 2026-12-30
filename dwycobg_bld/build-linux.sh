@@ -14,4 +14,4 @@ cmake -S "$DWYCO_DIR/dwycobg" -B "$BUILD_DIR" \
     -D DWYCO_TOXCORE=ON \
     -G Ninja
 
-cmake --build "$BUILD_DIR" 
+cmake --build "$BUILD_DIR" --parallel

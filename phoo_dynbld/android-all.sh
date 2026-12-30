@@ -27,5 +27,5 @@ do
     -DCMAKE_BUILD_TYPE=Release \
     -DDWYCO_TOXCORE=ON \
     -GNinja
-  cmake --build "$BUILD_DIR/$ABI"
+  cmake --build "$BUILD_DIR/$ABI" --parallel
 done
