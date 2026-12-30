@@ -1,5 +1,12 @@
 # Builds the helpers using the latest Qt installed in C:\Qt.
 # Binaries end up in C:\Users\<user>\build-helper (same as vcbuild.bat).
+#
+# Uses jom (Qt's parallel, nmake-compatible make) instead of nmake.
+# With -Jobs 0 (the default), jom chooses the job count itself (logical CPU count).
+
+param(
+    [int]$Jobs = 0
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -27,8 +34,20 @@ if (-not $qtDir) {
     throw "No Qt msvc2022_64 installation found under $qtRoot"
 }
 
+# Locate jom (bundled with Qt Creator). Fall back to PATH if it is not there.
+$jom = Join-Path $qtRoot 'Tools\QtCreator\bin\jom\jom.exe'
+if (-not (Test-Path $jom)) {
+    $jomCmd = Get-Command jom.exe -ErrorAction SilentlyContinue
+    if ($jomCmd) {
+        $jom = $jomCmd.Source
+    } else {
+        throw "jom.exe not found (looked in '$qtRoot\Tools\QtCreator\bin\jom' and PATH)"
+    }
+}
+
 $env:PATH = (Join-Path $qtDir 'bin') + ';' + $env:PATH
 Write-Host "Using Qt: $qtDir"
+Write-Host "Using jom: $jom"
 
 # Import the MSVC environment from vcvarsall into this PowerShell process.
 $envLines = & cmd.exe /c "`"$VCVARS`" x64 >nul && set"
@@ -48,8 +67,15 @@ try {
     qmake CONFIG+=release -spec win32-msvc DWYCO_CONFDIR=helperbld (Join-Path $REPO 'helpers.pro')
     if ($LASTEXITCODE -ne 0) { throw "qmake failed" }
 
-    nmake release
-    if ($LASTEXITCODE -ne 0) { throw "nmake failed" }
+    $jomArgs = @()
+    if ($Jobs -gt 0) {
+        Write-Host "Parallel jobs: $Jobs"
+        $jomArgs += @('/J', $Jobs)
+    } else {
+        Write-Host 'Parallel jobs: default (jom uses logical CPU count)'
+    }
+    & $jom @jomArgs release
+    if ($LASTEXITCODE -ne 0) { throw "jom failed" }
 }
 finally {
     Pop-Location
