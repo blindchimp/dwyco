@@ -65,7 +65,7 @@ li_to_double(LARGE_INTEGER li)
     return (double)li.u.HighPart * shft + (double)li.u.LowPart;
 }
 
-static long
+static long long
 pc_ticks_to_ms()
 {
     LARGE_INTEGER ticks_per_sec;
@@ -81,10 +81,10 @@ pc_ticks_to_ms()
     double tks = (double)li.u.HighPart * shft + (double)li.u.LowPart;
     tks /= ret;
     tks *= 1000;
-    return (long) tks;
+    return (long long) tks;
 }
 #else
-static long
+static long long
 pc_ticks_to_ms()
 {
     return GetTickCount();
@@ -466,7 +466,7 @@ simple_bw_out(DwString& res)
     char buf[BW_TEST_BUFSIZE];
     random_block(buf, sizeof(buf));
     double t1 = pc_ticks_to_ms();
-    vc p((long)t1);
+    vc p((long long)t1);
     vc pack(VC_VECTOR);
     pack[0] = p;
     pack[1] = vc(VC_BSTRING, buf, sizeof(buf));

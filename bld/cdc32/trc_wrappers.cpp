@@ -212,10 +212,10 @@ DWYCOEXPORT int _real_dwyco_uid_g(const char *uid, int len_uid);
 DWYCOEXPORT int _real_dwyco_load_users_internal();
 DWYCOEXPORT int _real_dwyco_load_users2(int recent, int *total_out);
 DWYCOEXPORT int _real_dwyco_get_user_list2(DWYCO_USER_LIST *list_out, int *nelems_out);
-DWYCOEXPORT int _real_dwyco_get_updated_uids(DWYCO_USER_LIST *list_out, long time);
+DWYCOEXPORT int _real_dwyco_get_updated_uids(DWYCO_USER_LIST *list_out, long long time);
 DWYCOEXPORT int _real_dwyco_get_message_index(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid);
 DWYCOEXPORT int _real_dwyco_get_message_index2(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid, int *available_count_out, int load_count);
-DWYCOEXPORT int _real_dwyco_get_new_message_index(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid, long logical_clock);
+DWYCOEXPORT int _real_dwyco_get_new_message_index(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid, long long logical_clock);
 DWYCOEXPORT void _real_dwyco_get_qd_messages(DWYCO_QD_MSG_LIST *list_out, const char *uid, int len_uid);
 DWYCOEXPORT int _real_dwyco_qd_message_to_body(DWYCO_SAVED_MSG_LIST *list_out, const char *pers_id, int len_pers_id);
 DWYCOEXPORT int _real_dwyco_get_message_bodies(DWYCO_SAVED_MSG_LIST *list_out, const char *uid, int len_uid, int load_sent);
@@ -2911,11 +2911,11 @@ return(_ret);
 
 DWYCOEXPORT
 int
-dwyco_get_updated_uids(DWYCO_USER_LIST *list_out, long time)
+dwyco_get_updated_uids(DWYCO_USER_LIST *list_out, long long time)
 {
 printfunname("dwyco_get_updated_uids");
 printarg("DWYCO_USER_LIST *", "list_out",list_out);
-printarg(" long ", "time",time);
+printarg(" long long ", "time",time);
 int _ret = _real_dwyco_get_updated_uids(list_out,time);
 printargout("DWYCO_USER_LIST *", "list_out",list_out);
 printretval(_ret);
@@ -2953,12 +2953,12 @@ return(_ret);
 
 DWYCOEXPORT
 int
-dwyco_get_new_message_index(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid, long logical_clock)
+dwyco_get_new_message_index(DWYCO_MSG_IDX *list_out, const char *uid, int len_uid, long long logical_clock)
 {
 printfunname("dwyco_get_new_message_index");
 printarg("DWYCO_MSG_IDX *", "list_out",list_out);
 printarg(" const char *", "uid",uid, " int ", "len_uid", len_uid);
-printarg(" long ", "logical_clock",logical_clock);
+printarg(" long long ", "logical_clock",logical_clock);
 int _ret = _real_dwyco_get_new_message_index(list_out,uid,len_uid,logical_clock);
 printargout("DWYCO_MSG_IDX *", "list_out",list_out);
 printretval(_ret);

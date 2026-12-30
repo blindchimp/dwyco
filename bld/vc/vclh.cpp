@@ -2799,7 +2799,7 @@ vclh_atol(vc s)
 	if(s.type() != VC_STRING)
 		USER_BOMB("can't atol non-string", vcnil);
 	
-	return vc((long)atol(s));
+	return vc((long long)atoll(s));
 }
 
 vc

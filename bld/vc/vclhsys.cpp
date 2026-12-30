@@ -171,10 +171,16 @@ vclh_file_size(vc file)
 	if(file.type() != VC_STRING)
 		USER_BOMB("first arg to size must be string filename", vcnil);
 		
+#ifdef _MSC_VER
+	struct __stat64 s;
+	if(_stat64((const char *)file, &s) == -1)
+		return vcnil;
+#else
 	struct stat s;
 	if(stat((const char *)file, &s) == -1)
 		return vcnil;
-	return vc((long)s.st_size);
+#endif
+	return vc((long long)s.st_size);
 }
 
 vc
@@ -183,25 +189,31 @@ vclh_file_stat(vc file)
 	if(file.type() != VC_STRING)
 		USER_BOMB("first arg to size must be string filename", vcnil);
 		
+#ifdef _MSC_VER
+	struct __stat64 s;
+	if(_stat64((const char *)file, &s) == -1)
+		return vcnil;
+#else
 	struct stat s;
 	if(stat((const char *)file, &s) == -1)
 		return vcnil;
-	vc ret(VC_TREE);
-	ret.add_kv("st_dev", (long)s.st_dev);
-	ret.add_kv("st_ino", (long)s.st_ino);
-	ret.add_kv("st_mode", (long)s.st_mode);
-	ret.add_kv("st_nlink", (long)s.st_nlink);
-	ret.add_kv("st_uid", (long)s.st_uid);
-	ret.add_kv("st_gid", (long)s.st_gid);
-	ret.add_kv("st_rdev", (long)s.st_rdev);
-	ret.add_kv("st_size", (long)s.st_size);
-#ifndef _Windows
-	ret.add_kv("st_blksize", (long)s.st_blksize);
-	ret.add_kv("st_blocks", (long)s.st_blocks);
 #endif
-	ret.add_kv("st_atime", (long)s.st_atime);
-	ret.add_kv("st_mtime", (long)s.st_mtime);
-	ret.add_kv("st_ctime", (long)s.st_ctime);
+	vc ret(VC_TREE);
+	ret.add_kv("st_dev", (long long)s.st_dev);
+	ret.add_kv("st_ino", (long long)s.st_ino);
+	ret.add_kv("st_mode", (long long)s.st_mode);
+	ret.add_kv("st_nlink", (long long)s.st_nlink);
+	ret.add_kv("st_uid", (long long)s.st_uid);
+	ret.add_kv("st_gid", (long long)s.st_gid);
+	ret.add_kv("st_rdev", (long long)s.st_rdev);
+	ret.add_kv("st_size", (long long)s.st_size);
+#ifndef _Windows
+	ret.add_kv("st_blksize", (long long)s.st_blksize);
+	ret.add_kv("st_blocks", (long long)s.st_blocks);
+#endif
+	ret.add_kv("st_atime", (long long)s.st_atime);
+	ret.add_kv("st_mtime", (long long)s.st_mtime);
+	ret.add_kv("st_ctime", (long long)s.st_ctime);
 	return ret;
 }
 
@@ -214,7 +226,7 @@ vclh_strftime(vc time, vc format)
 		USER_BOMB("second arg to strftime must be format specifier string", vcnil);
 		
 #ifdef _MSC_VER		
-	time_t tt = (long)time;
+	time_t tt = (long long)time;
 #else	
 	time_t tt = time;
 #endif	
@@ -253,7 +265,7 @@ vclh_strftime_hp(vc format)
 vc
 vclh_time(void)
 {
-	return vc((long)time(0));
+	return vc((long long)time(0));
 }
 
 vc

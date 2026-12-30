@@ -16,11 +16,11 @@
 typedef short VCXFERTYPE;
 
 int pltoa(long l, char *buf, int buf_len, int field_wid);
-int compat_ltoa(long l, char *buf, int buf_len);
+int compat_ltoa(long long l, char *buf, int buf_len);
 int encode_long(char *, long);
 int decode_len(char *);
 long decode_long(char *, int);
-long decode_long2(char *buf, int len, int& error);
+long long decode_long2(char *buf, int len, int& error);
 VCXFERTYPE decode_type(char *);
 int encode_type(char *, VCXFERTYPE);
 

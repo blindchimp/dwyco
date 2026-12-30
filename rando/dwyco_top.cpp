@@ -546,7 +546,7 @@ dwyco_type_to_qv(int type, const char *val, int len)
     case DWYCO_TYPE_INT:
     {
         char *es;
-        long l = strtol(val, &es, 10);
+        qlonglong l = strtoll(val, &es, 10);
         if(es - val != len)
             cdcxpanic("bogus dwyco int");
         ret.setValue(l);

@@ -224,7 +224,7 @@ vc::vc_init(enum vc_type type, const char *str, long extra_parm)
 		else
 			base = 10;
 		char *end;
-		long num = strtoul(t, &end, base);
+		long long num = (long long)strtoull(t, &end, base);
 		if(end != str + strlen(str))
 			oopanic("bogus long construction");
 

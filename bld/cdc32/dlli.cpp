@@ -5296,7 +5296,7 @@ dwyco_copy_out_qd_file_zap(DWYCO_SAVED_MSG_LIST m, const char *dst_filename)
 // sets size_out to 0 if we can't figure it out.
 DWYCOEXPORT
 int
-dwyco_qd_file_zap_size(DWYCO_SAVED_MSG_LIST m, long *size_out)
+dwyco_qd_file_zap_size(DWYCO_SAVED_MSG_LIST m, long long *size_out)
 {
     if(size_out == 0)
         return 0;
@@ -5309,10 +5309,16 @@ dwyco_qd_file_zap_size(DWYCO_SAVED_MSG_LIST m, long *size_out)
     DwString a((const char *)attachment, 0, attachment.len());
     if(!(a.rfind(".fle") == a.length() - 4 || a.rfind(".dyc") == a.length() - 4))
         return 0;
+#ifdef _MSC_VER
+    struct __stat64 s;
+    if(_stat64(newfn(attachment).c_str(), &s) == -1)
+        return 0;
+#else
     struct stat s;
     if(stat(newfn(attachment).c_str(), &s) == -1)
         return 0;
-    *size_out = (long)s.st_size;
+#endif
+    *size_out = (long long)s.st_size;
     return 1;
 }
 
@@ -5382,7 +5388,7 @@ dwyco_copy_out_file_zap2(const char *msg_id, const char *dst_filename)
 // if we can't figure it out.
 DWYCOEXPORT
 int
-dwyco_file_zap_size(const char *msg_id, long *size_out)
+dwyco_file_zap_size(const char *msg_id, long long *size_out)
 {
     if(size_out == 0)
         return 0;
@@ -5413,10 +5419,16 @@ dwyco_file_zap_size(const char *msg_id, long *size_out)
     s2 += ".usr" DIRSEPSTR;
     s2 += attachment;
 
+#ifdef _MSC_VER
+    struct __stat64 s;
+    if(_stat64(newfn(s2).c_str(), &s) == -1)
+        return 0;
+#else
     struct stat s;
     if(stat(newfn(s2).c_str(), &s) == -1)
         return 0;
-    *size_out = (long)s.st_size;
+#endif
+    *size_out = (long long)s.st_size;
     return 1;
 }
 

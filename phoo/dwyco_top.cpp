@@ -506,7 +506,7 @@ dwyco_type_to_qv(int type, const char *val, int len)
     case DWYCO_TYPE_INT:
     {
         char *es;
-        long l = strtol(val, &es, 10);
+        qlonglong l = strtoll(val, &es, 10);
         if(es - val != len)
             cdcxpanic("bogus dwyco int");
         ret.setValue(l);
@@ -2513,7 +2513,7 @@ DwycoCore::app_state_change(Qt::ApplicationState as)
 {
     // note: comment out the "inactive" normally, but put it back in
     // when testing "background" stuff on desktop
-    static long time_suspended;
+    static long long time_suspended;
     if(as == Qt::ApplicationSuspended /* || as == Qt::ApplicationInactive*/)
     {
         Suspended = 1;

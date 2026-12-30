@@ -346,7 +346,7 @@ msg_body_file_info(DWYCO_SAVED_MSG_LIST qsm, QByteArray& user_fn, qint64& size, 
     user_fn = sanitize_user_filename(sm.get<QByteArray>(DWYCO_QM_BODY_FILE_ATTACHMENT));
     is_image = msg_file_is_image(user_fn);
 
-    long sz = 0;
+    long long sz = 0;
     if(dwyco_qd_file_zap_size(qsm, &sz) && sz > 0)
         size = (qint64)sz;
 
@@ -373,7 +373,7 @@ msg_file_info(const QByteArray& mid, QByteArray& user_fn, qint64& size, int& is_
     user_fn = sanitize_user_filename(sm.get<QByteArray>(DWYCO_QM_BODY_FILE_ATTACHMENT));
     is_image = msg_file_is_image(user_fn);
 
-    long sz = 0;
+    long long sz = 0;
     if(dwyco_file_zap_size(mid.constData(), &sz) && sz > 0)
         size = (qint64)sz;
 

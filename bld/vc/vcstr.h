@@ -50,6 +50,7 @@ public:
 	operator int () const ;
 	operator double() const ;
 	operator long() const ;
+	operator long long() const ;
 
 	vc_default *do_copy() const;
 

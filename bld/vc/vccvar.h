@@ -152,6 +152,7 @@ public:
 	operator double() const ;
 	operator int() const ;
 	operator long() const ;
+	operator long long() const ;
 	operator const char *() const ;
 
 	const char *peek_str() const ;

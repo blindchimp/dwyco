@@ -619,6 +619,7 @@ vc_default *vc_cvar::do_copy() const {vc_cvar *v = new vc_cvar(*this); return v;
 vc_cvar::operator double() const {return (double)eval(); }
 vc_cvar::operator int() const {return (int)eval();}
 vc_cvar::operator long() const {return (long)eval();}
+vc_cvar::operator long long() const {return (long long)eval();}
 vc_cvar::operator const char *() const {return (const char *)eval();}
 
 const char *vc_cvar::peek_str() const { oopanic("peek at cvar?"); return 0;}

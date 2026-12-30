@@ -162,6 +162,7 @@ vc_string::operator const char *() const {return str;}
 vc_string::operator int () const {return atoi(str); }
 vc_string::operator double() const {return atof(str); }
 vc_string::operator long() const { return atol(str); }
+vc_string::operator long long() const { return atoll(str); }
 
 const char *
 vc_string::peek_str() const { return str;}

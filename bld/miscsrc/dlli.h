@@ -1515,10 +1515,10 @@ int DWYCOEXPORT
 dwyco_copy_out_qd_file_zap(DWYCO_SAVED_MSG_LIST m, const char *dst_filename);
 
 int DWYCOEXPORT
-dwyco_file_zap_size(const char *msg_id, long *size_out);
+dwyco_file_zap_size(const char *msg_id, long long *size_out);
 
 int DWYCOEXPORT
-dwyco_qd_file_zap_size(DWYCO_SAVED_MSG_LIST m, long *size_out);
+dwyco_qd_file_zap_size(DWYCO_SAVED_MSG_LIST m, long long *size_out);
 
 int DWYCOEXPORT dwyco_is_file_zap(int compid);
 

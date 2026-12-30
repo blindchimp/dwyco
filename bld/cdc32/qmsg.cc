@@ -913,7 +913,7 @@ gen_authentication(vc qmsg, const vc& att_hash)
 #endif
     sha.Update((const byte *)(const char *)att_hash, att_hash.len());
     uint32_t tm;
-    tm = (uint32_t)(int)mvec[QQM_BODY_DATE][5]; // time(0) system time, bad choice, but what the hey
+    tm = (uint32_t)(long long)mvec[QQM_BODY_DATE][5]; // time(0) system time, bad choice, but what the hey
     tm = htonl(tm);
     sha.Update((const byte *)&tm, sizeof(tm));
 
@@ -984,7 +984,7 @@ verify_authentication(const vc& text, const vc& uid, const vc& att_hash, vc date
     sha.Update((const byte *)(const char *)att_hash, att_hash.len());
 
     uint32_t tm;
-    tm = (uint32_t)(int)datevec[5]; // time(0) system time, bad choice, but what the hey
+    tm = (uint32_t)(long long)datevec[5]; // time(0) system time, bad choice, but what the hey
     tm = htonl(tm);
     sha.Update((const byte *)&tm, sizeof(tm));
 

@@ -536,7 +536,7 @@ DwQSend::send_message()
     dont_save_sent = msg[QQM_SAVE_SENT].is_nil();
     if(!load_aux())
     {
-        start_time = (long)time(0);
+        start_time = (long long)time(0);
         try_count = 1;
         save_aux();
     }

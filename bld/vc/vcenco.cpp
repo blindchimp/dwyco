@@ -80,7 +80,7 @@ pltoa(long l, char *buf, int buf_len, int field_wid)
 // output compatible with older versions (ie, the ones
 // that use sprintf in the C locale).
 int
-compat_ltoa(long l, char *buf, int buf_len)
+compat_ltoa(long long l, char *buf, int buf_len)
 {
     int neg = (l < 0);
 
@@ -155,10 +155,10 @@ decode_long(char *buf, int len)
 
 // decode a restricted format base-10 signed integer w/ overflow
 // detection.
-long
+long long
 decode_long2(char *buf, int len, int& error)
 {
-    unsigned long l = 0;
+    unsigned long long l = 0;
     error = 0;
     int neg = 0;
     if(buf[0] == 0x2d)
@@ -177,14 +177,14 @@ decode_long2(char *buf, int len, int& error)
             error = 1;
             return -1;
         }
-        if(l > ULONG_MAX / 10L)
+        if(l > ULLONG_MAX / 10ULL)
         {
             error = 1;
             return -1;
         }
-        l *= 10UL;
+        l *= 10ULL;
         unsigned int ndig = buf[i] - ZERO;
-        if(l > ULONG_MAX - ndig)
+        if(l > ULLONG_MAX - ndig)
         {
             error = 1;
             return -1;
@@ -193,19 +193,19 @@ decode_long2(char *buf, int len, int& error)
     }
     if(neg)
     {
-        if(l > (unsigned long)LONG_MAX)
+        if(l > (unsigned long long)LLONG_MAX)
         {
             error = 1;
             return -1;
         }
-        return -(long)l;
+        return -(long long)l;
     }
-    if(l > ULONG_MAX / 2)
+    if(l > ULLONG_MAX / 2)
     {
         error = 1;
         return -1;
     }
-    return (long)l;
+    return (long long)l;
 }
 
 int
