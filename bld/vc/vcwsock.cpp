@@ -2386,14 +2386,18 @@ vc_winsock::socket_set_option(vcsocketmode m,
 #endif
 
     case VC_SET_BROADCAST:
-#if !defined(_Windows)
         val = a1;
+#if defined(_Windows) || defined(USE_WINSOCK)
+        if(setsockopt(sock, SOL_SOCKET, SO_BROADCAST, (const char *)&val, sizeof(val)) == SOCKET_ERROR)
+        {
+            last_wsa_error = WSAGetLastError();
+            RAISEABORT(generic_problem, vcnil);
+        }
+#else
         if(setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &val, sizeof(val)) == -1)
         {
             RAISEABORT(generic_problem, vcnil);
         }
-#else
-        RAISEABORT(generic_problem, vcnil);
 #endif
         return vctrue;
 

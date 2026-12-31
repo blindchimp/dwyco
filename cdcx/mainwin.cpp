@@ -35,9 +35,18 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPermission>
+#include <QStyle>
+#include <QStyleHints>
+#include <QToolBar>
+#include <QMenuBar>
+#include <QDockWidget>
+#include <QAbstractItemView>
+#include <QAbstractScrollArea>
+#include <QLineEdit>
 
 #include <time.h>
 #include "ui_mainwin.h"
+#include "uicolors.h"
 #include "mainwin.h"
 #include "dlli.h"
 #include "dwyco_new_msg.h"
@@ -506,14 +515,14 @@ dwyco_db_login_result(const char *str, int what)
         DwOString err("Can't log into server, try again later: ");
         err += str;
         QMessageBox::critical(0, "Critical Error", err.c_str());
-        Mainwinform->db_status->setText("<font color=\"#00FF00\">Not logged in</font>");
+        Mainwinform->db_status->setText(ui_colored_html("Not logged in", ui_green(QPalette::Window)));
     }
     else
     {
         if(Mainwinform)
         {
             Mainwinform->ui.login_button->hide();
-            Mainwinform->db_status->setText("<font color=\"#00FF00\">Logged in</font>");
+            Mainwinform->db_status->setText(ui_colored_html("Logged in", ui_green(QPalette::Window)));
             // authenticator, uid and so on should be ok so we can
             // call the web server and get a profile page
             int val = 0;
@@ -950,6 +959,11 @@ mainwinform::mainwinform(QWidget *parent, Qt::WindowFlags flags)
     pubchat->setVisible(1);
     pubchat->raise();
 
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged,
+            this, [this](Qt::ColorScheme) {
+                QTimer::singleShot(0, this, [this]() { refresh_theme_colors(); });
+            });
+
     umodel = new QStandardItemModel(0, 1);
 
     ui.usertree_view->header()->hide();
@@ -964,11 +978,11 @@ mainwinform::mainwinform(QWidget *parent, Qt::WindowFlags flags)
     first_expand = 1;
 
     db_status = new QLabel;
-    db_status->setText("<font color=\"#FF0000\">Not Logged in</font>");
+    db_status->setText(ui_colored_html("Not Logged in", ui_red(QPalette::Window)));
     ui.statusBar->addWidget(db_status);
 
     server_status = new QLabel;
-    server_status->setText("<font color=\"#FF0000\">Offline</font>");
+    server_status->setText(ui_colored_html("Offline", ui_red(QPalette::Window)));
     ui.statusBar->addWidget(server_status);
 
     audio_input_status = new QLabel;
@@ -988,7 +1002,7 @@ mainwinform::mainwinform(QWidget *parent, Qt::WindowFlags flags)
     }
     else
     {
-        audio_input_status->setText("<font color=\"#FF0000\">No Mic</font>");
+        audio_input_status->setText(ui_colored_html("No Mic", ui_red(QPalette::Window)));
         // since not having a mic may be transient, save the
         // current value, just in case.
         dwyco_set_setting("call_acceptance/max_audio", "0");
@@ -1012,7 +1026,7 @@ mainwinform::mainwinform(QWidget *parent, Qt::WindowFlags flags)
     }
     else
     {
-        audio_output_status->setText("<font color=\"#FF0000\">No Speakers</font>");
+        audio_output_status->setText(ui_colored_html("No Speakers", ui_red(QPalette::Window)));
         // since not having speakers may be transient
         dwyco_set_setting("call_acceptance/max_audio_recv", "0");
     }
@@ -1026,7 +1040,7 @@ mainwinform::mainwinform(QWidget *parent, Qt::WindowFlags flags)
     ui.statusBar->addWidget(invis_status);
     if(dwyco_get_invisible_state())
     {
-        invis_status->setText("<font color=\"#FF0000\">Invis</font>");
+        invis_status->setText(ui_colored_html("Invis", ui_red(QPalette::Window)));
     }
     else
     {
@@ -1038,7 +1052,7 @@ mainwinform::mainwinform(QWidget *parent, Qt::WindowFlags flags)
     ui.statusBar->addWidget(pals_only_status);
     if(dwyco_get_pals_only())
     {
-        pals_only_status->setText("<font color=\"#FF0000\">Pals only</font>");
+        pals_only_status->setText(ui_colored_html("Pals only", ui_red(QPalette::Window)));
         pals_only_status->show();
     }
     else
@@ -1169,10 +1183,132 @@ mainwinform::refetch_user_list()
     dwyco_load_users2(!Display_archived_users, &User_count);
 }
 
+static void
+recolor_status_label(QLabel *lbl)
+{
+    if(!lbl)
+        return;
+    QString old_text = lbl->text();
+    QString new_text = ui_recolor_html(old_text, QPalette::Window);
+    if(new_text != old_text)
+        lbl->setText(new_text);
+}
+
+void
+mainwinform::refresh_theme_colors()
+{
+    static bool in_refresh = false;
+    if(in_refresh)
+        return;
+    in_refresh = true;
+
+    recolor_status_label(db_status);
+    recolor_status_label(server_status);
+    recolor_status_label(audio_output_status);
+    recolor_status_label(audio_input_status);
+    recolor_status_label(camera_status);
+    recolor_status_label(lic_status);
+    recolor_status_label(invis_status);
+    recolor_status_label(pals_only_status);
+    recolor_status_label(archive_status);
+    recolor_status_label(sync_mismatch_status);
+    if(umodel)
+        decorate_users();
+
+    // Re-apply the base stylesheet with explicit live Base/Text colors so
+    // QStyleSheetStyle doesn't retain stale cached colors on QLineEdit,
+    // QTextEdit, QListView, or QTreeView after a live OS theme switch.
+    // Only bake in the palette colors when QApplication::palette() agrees
+    // with the reported colorScheme (on Linux they can arrive separately).
+    static QString base_ss;
+    if(base_ss.isNull())
+        base_ss = styleSheet();
+
+    if(!base_ss.isEmpty())
+    {
+        const QPalette pal = QApplication::palette();
+        const QColor base_col = pal.color(QPalette::Active, QPalette::Base);
+        const QColor text_col = pal.color(QPalette::Active, QPalette::Text);
+        const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
+        const bool pal_dark = base_col.lightnessF() < 0.5;
+        const bool scheme_matches =
+            (scheme == Qt::ColorScheme::Unknown) ||
+            (scheme == Qt::ColorScheme::Dark && pal_dark) ||
+            (scheme == Qt::ColorScheme::Light && !pal_dark);
+
+        if(scheme_matches)
+        {
+            const QString ss = base_ss + QStringLiteral(
+                "\nQLineEdit { background-color: %1; color: %2; }"
+                "\nQTextEdit { background-color: %1; color: %2; }"
+                "\nQListView { background-color: %1; color: %2; }"
+                "\nQTreeView { background-color: %1; color: %2; }")
+                .arg(base_col.name(), text_col.name());
+            if(styleSheet() != ss)
+                setStyleSheet(ss);
+        }
+    }
+
+    const QWidgetList tops = QApplication::topLevelWidgets();
+    for(QWidget *w : tops)
+    {
+        if(!w)
+            continue;
+        const QList<QWidget *> children = w->findChildren<QWidget *>();
+        for(QWidget *c : children)
+        {
+            if(!c)
+                continue;
+            if(QAbstractScrollArea *sa = qobject_cast<QAbstractScrollArea *>(c))
+            {
+                if(sa->viewport())
+                    sa->viewport()->update();
+                sa->update();
+            }
+            else if(qobject_cast<QStatusBar *>(c) ||
+                    qobject_cast<QToolBar *>(c) ||
+                    qobject_cast<QMenuBar *>(c) ||
+                    qobject_cast<QDockWidget *>(c) ||
+                    qobject_cast<QTabBar *>(c) ||
+                    qobject_cast<QHeaderView *>(c))
+            {
+                if(QStyle *cst = c->style())
+                {
+                    cst->unpolish(c);
+                    cst->polish(c);
+                }
+                c->update();
+            }
+            else if(qobject_cast<QLineEdit *>(c) ||
+                    qobject_cast<QLabel *>(c))
+            {
+                c->update();
+            }
+        }
+        w->update();
+    }
+
+    in_refresh = false;
+}
+
 bool
 mainwinform::event(QEvent *event)
 {
-    return QMainWindow::event(event);
+    bool ret = QMainWindow::event(event);
+    if(event->type() == QEvent::ApplicationPaletteChange ||
+       event->type() == QEvent::ThemeChange)
+    {
+        static bool refresh_queued = false;
+        if(!refresh_queued)
+        {
+            refresh_queued = true;
+            QTimer::singleShot(0, this, [this]() {
+                refresh_queued = false;
+                refresh_theme_colors();
+            });
+        }
+    }
+    return ret;
 }
 
 void
@@ -1209,7 +1345,7 @@ mainwinform::update_pals_only(int)
 {
     if(dwyco_get_pals_only())
     {
-        pals_only_status->setText("<font color=\"#FF0000\">Pals only</font>");
+        pals_only_status->setText(ui_colored_html("Pals only", ui_red(QPalette::Window)));
         pals_only_status->show();
     }
     else
@@ -1223,7 +1359,7 @@ mainwinform::show_archive_status(int n, int total)
 {
     if(n < total)
     {
-        archive_status->setText(QString("<font color=\"#FF0000\">Archived %1 users</font>").arg(total - n));
+        archive_status->setText(ui_colored_html(QString("Archived %1 users").arg(total - n), ui_red(QPalette::Window)));
         archive_status->show();
     }
     else
@@ -1331,9 +1467,9 @@ mainwinform::camera_event(int on)
     else
     {
         if(!HasCamHardware)
-            camera_status->setText("<font color=\"#FF0000\">No Cam</font>");
+            camera_status->setText(ui_colored_html("No Cam", ui_red(QPalette::Window)));
         else
-            camera_status->setText("<font color=\"#FF0000\">Cam Off</font>");
+            camera_status->setText(ui_colored_html("Cam Off", ui_red(QPalette::Window)));
 
         ui.actionShow_Video_Preview->setEnabled(0);
         //vid_preview->hide();
@@ -1845,13 +1981,6 @@ mainwinform::on_actionShow_Ignore_List_triggered(bool)
 }
 
 void
-mainwinform::on_actionHow_to_buy_a_subscription_triggered(bool)
-{
-    QDesktopServices::openUrl(QUrl("http://www.dwyco.com/order.html"));
-}
-
-
-void
 mainwinform::on_usertree_view_doubleClicked(const QModelIndex& idx)
 {
     QByteArray uid = sort_proxy_model.data(idx, Qt::UserRole).toByteArray();
@@ -2269,8 +2398,8 @@ mainwinform::idle()
                            "Your old chats are not gone, they are simply temporarily "
                            "hidden. If CDC-X "
                            "has archived some of your chats, you will see a "
-                           "<font color=\"#FF0000\">Archived X users</font> "
-                           "in the status bar at the bottom. To view archived chats "
+                           + ui_colored_html("Archived X users", ui_red(QPalette::Window)) +
+                           " in the status bar at the bottom. To view archived chats "
                            "click Windows|Show archived users...",
                            QMessageBox::Ok
                           );
@@ -2554,11 +2683,11 @@ mainwinform::idle()
         {
             if(!HasCamHardware)
             {
-                camera_status->setText("<font color=\"#FF0000\">No Cam</font>");
+                camera_status->setText(ui_colored_html("No Cam", ui_red(QPalette::Window)));
                 vid_preview->hide();
             }
             else
-                camera_status->setText("<font color=\"#FF0000\">Cam Off</font>");
+                camera_status->setText(ui_colored_html("Cam Off", ui_red(QPalette::Window)));
             ui.actionShow_Video_Preview->setEnabled(0);
 
         }
@@ -2986,7 +3115,7 @@ decorate(const DwOString& uid, QStandardItemModel *umodel, QModelIndex mi)
     {
         umodel->setData(mi, QImage(":/new/red32/icons/PrimaryCons_Red_KenSaunders/PNGs/32x32/Eye-32x32.png").scaled(QSize(sz, sz)), Qt::DecorationRole);
         inhibit_default_decorations = 1;
-        umodel->setData(mi, QColor(255, 128, 242), Qt::ForegroundRole);
+        umodel->setData(mi, ui_magenta(), Qt::ForegroundRole);
     }
     else if((uid_from_online = dwyco_uid_online(uid.c_str(), uid.length())) || (uid_from_lobby = uid_in_lobby(uid)))
     {
@@ -2994,14 +3123,14 @@ decorate(const DwOString& uid, QStandardItemModel *umodel, QModelIndex mi)
         {
             umodel->setData(mi, QImage(":/new/red32/icons/PrimaryCons_Red_KenSaunders/PNGs/32x32/arrow right-32x32.png").scaled(QSize(sz, sz)), Qt::DecorationRole);
             inhibit_default_decorations = 1;
-            umodel->setData(mi, QColor(255, 128, 242), Qt::ForegroundRole);
+            umodel->setData(mi, ui_magenta(), Qt::ForegroundRole);
         }
         else
         {
             if(uid_from_online)
-                umodel->setData(mi, QColor(Qt::red), Qt::ForegroundRole);
+                umodel->setData(mi, ui_red(), Qt::ForegroundRole);
             else
-                umodel->setData(mi, QColor(QColorConstants::Svg::darkorange), Qt::ForegroundRole);
+                umodel->setData(mi, ui_orange(), Qt::ForegroundRole);
             if(Display_pics_in_user_list)
             {
                 QPixmap pm = ThePreviewCache->get_preview_by_uid(uid);
@@ -3032,11 +3161,11 @@ decorate(const DwOString& uid, QStandardItemModel *umodel, QModelIndex mi)
         {
             umodel->setData(mi, QImage(":/new/red32/icons/PrimaryCons_Red_KenSaunders/PNGs/32x32/arrow right-32x32.png").scaled(QSize(sz, sz)), Qt::DecorationRole);
             inhibit_default_decorations = 1;
-            umodel->setData(mi, QColor(Qt::blue), Qt::ForegroundRole);
+            umodel->setData(mi, ui_blue(), Qt::ForegroundRole);
         }
         else
         {
-            umodel->setData(mi, qApp->palette().color(QPalette::Text), Qt::ForegroundRole);
+            umodel->setData(mi, QVariant(), Qt::ForegroundRole);
             if(Display_pics_in_user_list)
             {
                 QPixmap pm = ThePreviewCache->get_preview_by_uid(uid);
@@ -3243,51 +3372,6 @@ dwyco_video_display(int ui_id, void *vimg, int cols, int rows, int depth)
     }
     Mainwinform-> emit video_display(ui_id, qi);
 }
-
-#if 0
-void
-DWYCOCALLCONV
-dwyco_unregister(int what, const char *msg, int, void *)
-{
-    DwOString a(msg);
-    int i;
-    if((i = a.find(":")) != DwOString::npos)
-        a.remove(0, i + 1);
-#ifndef ICUII_CHAT
-    // in cdcx, when the trial period expires, nothing happens
-    // except the advanced features become unusable
-    if(what == DWYCO_UNREG_TRIAL_EXPIRED)
-    {
-        // maybe do something local here
-        // update status bar
-        Mainwinform->lic_status->setText("<font color=\"#FF0000\">Trial Expired</font>");
-        return;
-    }
-#endif
-    QMessageBox mb(QMessageBox::Critical, "Subscription Required", a.c_str());
-    QAbstractButton *bsb = mb.addButton("Buy Subscription...", QMessageBox::AcceptRole);
-    QAbstractButton *rcb = mb.addButton("Enter Subscription Code...", QMessageBox::AcceptRole);
-    QAbstractButton *eb = mb.addButton("Quit program...", QMessageBox::RejectRole);
-    mb.exec();
-    if(mb.clickedButton() == rcb)
-    {
-        entercodeform e;
-        e.exec();
-        DieDieDie = 1;
-    }
-    else if(mb.clickedButton() == eb)
-    {
-        DieDieDie = 1;
-    }
-    else if(mb.clickedButton() == bsb)
-    {
-        QDesktopServices::openUrl(QUrl("http://www.dwyco.com/order.html"));
-        DieDieDie = 1;
-    }
-    else
-        cdcxpanic("bogus return");
-}
-#endif
 
 void
 DWYCOCALLCONV
@@ -3618,7 +3702,7 @@ dwyco_sys_event_callback(int cmd, int id,
         {
             QByteArray _ba(suid.c_str(), suid.length());
             Mainwinform->sync_mismatch_uids.insert(QString(_ba.toHex()));
-            Mainwinform->sync_mismatch_status->setText(QString("<font color=\"#FF0000\">Sync mismatch (%1)</font>").arg(Mainwinform->sync_mismatch_uids.count()));
+            Mainwinform->sync_mismatch_status->setText(ui_colored_html(QString("Sync mismatch (%1)").arg(Mainwinform->sync_mismatch_uids.count()), ui_red(QPalette::Window)));
             Mainwinform->sync_mismatch_status->show();
             Mainwinform->emit sync_schema_mismatch(suid, str_data);
         }
@@ -4427,7 +4511,7 @@ void mainwinform::on_actionMake_me_invisible_triggered(bool checked)
     if(dwyco_get_invisible_state())
     {
         invis_status->show();
-        invis_status->setText("<font color=\"#FF0000\">Invis</font>");
+        invis_status->setText(ui_colored_html("Invis", ui_red(QPalette::Window)));
     }
     else
     {

@@ -82,6 +82,7 @@ public:
     ~mainwinform();
     void load_users();
     void decorate_users();
+    void refresh_theme_colors();
     void decorate_user(const DwOString& uid);
     void handle_animate_uid(const DwOString& uid, const DwOString& icon, int toggle);
     void handle_animate_uid_font(const DwOString& uid, int what, int toggle);
@@ -164,8 +165,6 @@ public slots:
     void on_actionAdvanced_triggered(bool);
     void on_actionUpdate_info_triggered(bool);
     void on_actionBrowse_saved_msgs_triggered(bool);
-
-    void on_actionHow_to_buy_a_subscription_triggered(bool);
 
     void on_actionShow_Profile_Grid_triggered(bool);
     void on_actionShow_Directory_triggered(bool);

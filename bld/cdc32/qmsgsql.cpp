@@ -1531,7 +1531,18 @@ import_remote_tupdate(const vc& remote_uid, const vc& vals)
             const vc& guid = vals[0];
             const vc& mid = vals[1];
             const vc& tag = vals[2];
-            sql_simple("insert or ignore into mt.gtomb(guid, time) values(?1, strftime('%s', 'now'))", guid);
+            const vc ins = sql_simple("insert or ignore into mt.gtomb(guid, time) values(?1, strftime('%s', 'now')) returning 1", guid);
+            if(ins.num_elems() > 0)
+            {
+                // relay newly learned tombstones to other connected peers
+                // (sender is already removed from current_clients above).
+                // guarding on returning 1 ensures each peer forwards a given
+                // guid at most once, avoiding broadcast storms.
+                // note: delta tombstones arrive with empty mid/tag, so do not
+                // filter by crdt_tags here.
+                sql_simple("insert into mt.taglog(mid, tag, guid, to_uid, op) "
+                           "select ?1, ?2, ?3, uid, 'd' from current_clients", mid, tag, guid);
+            }
             // note: a tombstoned tag has no payload by definition, so drop it
             // here rather than leaving it as dead weight in the local
             // tags.sql. this is what actually reclaims the space for a

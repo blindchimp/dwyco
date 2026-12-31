@@ -9,6 +9,7 @@
 #include <QtGui>
 #include "ui_autoupdate.h"
 #include "autoupdate.h"
+#include "uicolors.h"
 #include "dlli.h"
 #include "dwstr.h"
 #include "pfx.h"
@@ -57,19 +58,19 @@ void
 DWYCOCALLCONV
 dwyco_au_download_callback(int status)
 {
-    const char *msg = "";
+    QString msg;
     The_autoupdateform->show();
     The_autoupdateform->ui.download_button->hide();
     switch(status)
     {
     case DWYCO_AUTOUPDATE_SIGNATURE_FAILED:
-        msg = "<font color=red>Signature INVALID. Try again later. </font>";
+        msg = ui_colored_html("Signature INVALID. Try again later. ", ui_red(QPalette::Window));
         break;
     case DWYCO_AUTOUPDATE_DOWNLOAD_FAILED:
-        msg = "<font color=red>Download failed. Try again later.</font>";
+        msg = ui_colored_html("Download failed. Try again later.", ui_red(QPalette::Window));
         break;
     case DWYCO_AUTOUPDATE_RUN_FAILED:
-        msg = "<font color=red>Update execution failed. Try again later.</font>";
+        msg = ui_colored_html("Update execution failed. Try again later.", ui_red(QPalette::Window));
         break;
     case DWYCO_AUTOUPDATE_IN_PROGRESS:
         if(The_autoupdateform->ui.autoinstall->checkState() == Qt::Checked)

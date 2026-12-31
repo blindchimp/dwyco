@@ -1,2 +1,2 @@
 * Use CMake files to understand the project. Ignore the qmake files.
-* Do not try to run or test the project, I will do that manually.
+* You can build the project to see if the build works, but do not run or test it.
