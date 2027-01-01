@@ -14,6 +14,7 @@
 #include "dwycolistscoped.h"
 #include "ui_config.h"
 #include "config.h"
+#include "uicolors.h"
 #include "dlli.h"
 #include "ssmap.h"
 #include "mainwin.h"
@@ -674,7 +675,12 @@ void configform::on_sync_refresh_button_clicked()
     for (int i = 0; i < numRows; ++i)
     {
         // Fetch data for each column from the API
-        auto w = new QTableWidgetItem(qsm.get<QByteArray>(i, DWYCO_SM_UID).toHex());
+        QByteArray uidbytes = qsm.get<QByteArray>(i, DWYCO_SM_UID);
+        QString uidhex = uidbytes.toHex();
+        bool needs_update = Mainwinform->sync_mismatch_uids.contains(uidhex);
+        auto w = new QTableWidgetItem(needs_update ? uidhex + "  (needs update)" : uidhex);
+        if (needs_update)
+            w->setForeground(QBrush(ui_red()));
         st->setItem(i, 0, w);
         w = new QTableWidgetItem(qsm.get<QByteArray>(i, DWYCO_SM_IP));
         st->setItem(i, 1, w);
@@ -688,6 +694,7 @@ void configform::on_sync_refresh_button_clicked()
 
         if(stat.at(1) == 'a') {
             w->setBackground(QBrush(Qt::green));
+            w->setForeground(QBrush(Qt::black));
             bool p = qsm.is_nil(i, DWYCO_SM_PROXY);
             if(!p)
                 w->setBackground(QBrush(Qt::cyan));
@@ -695,9 +702,11 @@ void configform::on_sync_refresh_button_clicked()
         }
         else if(stat.at(1) == 'i') {
              w->setBackground(QBrush(Qt::yellow));
+             w->setForeground(QBrush(Qt::black));
         }
         else if(stat.at(1) == 'd') {
             w->setBackground(QBrush(Qt::white));
+            w->setForeground(QBrush(Qt::black));
         }
 
         st->setItem(i, 2, w);

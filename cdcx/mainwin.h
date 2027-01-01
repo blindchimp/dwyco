@@ -82,6 +82,7 @@ public:
     ~mainwinform();
     void load_users();
     void decorate_users();
+    void refresh_theme_colors();
     void decorate_user(const DwOString& uid);
     void handle_animate_uid(const DwOString& uid, const DwOString& icon, int toggle);
     void handle_animate_uid_font(const DwOString& uid, int what, int toggle);
@@ -106,6 +107,8 @@ public:
     QLabel *invis_status;
     QLabel *pals_only_status;
     QLabel *archive_status;
+    QLabel *sync_mismatch_status;
+    QSet<QString> sync_mismatch_uids;
     QSystemTrayIcon *tray_icon;
     QIcon *blank_tray_icon;
     QIcon *gg_tray_icon;
@@ -135,6 +138,7 @@ public:
                          int qid, int extra_arg);
     void refetch_user_list();
     void show_archive_status(int ul, int total);
+    bool is_sync_schema_mismatch(const DwOString &uid);
 
 public slots:
     void on_usertree_view_doubleClicked(const QModelIndex& );
@@ -161,8 +165,6 @@ public slots:
     void on_actionAdvanced_triggered(bool);
     void on_actionUpdate_info_triggered(bool);
     void on_actionBrowse_saved_msgs_triggered(bool);
-
-    void on_actionHow_to_buy_a_subscription_triggered(bool);
 
     void on_actionShow_Profile_Grid_triggered(bool);
     void on_actionShow_Directory_triggered(bool);
@@ -274,6 +276,7 @@ signals:
     void uid_info_event(DwOString);
     void uid_selected(DwOString, int);
     void invalidate_profile(DwOString);
+    void sync_schema_mismatch(DwOString uid, DwOString detail);
     void god_add(godrec);
     void god_del(QByteArray);
 

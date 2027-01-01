@@ -135,7 +135,6 @@ border-radius: 2px;
      <string>&amp;Help</string>
     </property>
     <addaction name="actionAbout"/>
-    <addaction name="actionHow_to_buy_a_subscription"/>
     <addaction name="actionCheck_for_Updates"/>
     <addaction name="actionDiagnostics"/>
     <addaction name="actionBandwidth_test"/>
@@ -302,11 +301,6 @@ border-radius: 2px;
   <action name="actionBrowse_saved_msgs">
    <property name="text">
     <string>Browse saved msgs...</string>
-   </property>
-  </action>
-  <action name="actionHow_to_buy_a_subscription">
-   <property name="text">
-    <string>How to buy a subscription...</string>
    </property>
   </action>
   <action name="actionShow_Directory">

@@ -251,9 +251,11 @@ DwQSend::do_store()
     send_done_future = QckDone(qd_send_done, 0, vcnil, vp);
     vc to_send = emsg.is_nil() ? msg[QQM_MSG_VEC] : emsg[QQM_MSG_VEC];
     to_send[QQM_BODY_ESTIMATED_SIZE] = att_size;
+    vc idem_key(fn_base_wo_extension(qfn).c_str());
     dirth_send_store(My_UID, msg[0], to_send,
             no_group ? vctrue : vcnil,
             no_self_send ? vctrue : vcnil,
+            idem_key,
             send_done_future);
 }
 
@@ -339,7 +341,7 @@ DwQSend::qd_set_status(MMChannel *mc, vc msg, void *, ValidPtr vp)
             e = 1;
         int p = (int)(((double)mc->total_got * 100) / e);
         vc r = q->msg[QQM_RECIP_VEC][0];
-        q->status_sig.emit(q->qfn, r, (const char *)msg, p);
+        q->status_sig.emit(q->qfn, r, msg, p);
     }
 }
 

@@ -71,6 +71,7 @@
 #include <QSignalTransition>
 
 #include "simple_call.h"
+#include "uicolors.h"
 #include "ui_simple_call.h"
 #include "mainwin.h"
 #include "vidsel.h"
@@ -1495,6 +1496,12 @@ dwyco_simple_calldisp(int call_id, int chan_id, int what, void *arg, const char 
         c->mute_state_machine->start();
     }
     break;
+    case DWYCO_CALLDISP_TRYING_SAC:
+        // non-terminal progress: direct setup timed out and SAC is being
+        // attempted. chan_id is transitional, so leave the call in place
+        // and wait for ESTABLISHED/REJECTED/FAILED/TERMINATED.
+        break;
+
     case DWYCO_CALLDISP_FAILED:
     case DWYCO_CALLDISP_CANCELED:
     case DWYCO_CALLDISP_REJECTED:
@@ -2026,7 +2033,7 @@ html_from_data(QByteArray quid, QString name, QString chat, DwOString picfn,
 
     if(uid_attrs_has_attr(dduid, "ui-god"))
     {
-        nm.prepend("<font color=#ff0000><sup>admin</sup></font>");
+        nm.prepend(ui_colored_html("<sup>admin</sup>", ui_red()));
     }
     // these indicators are not appropriate in private chat maybe, since
     // the public chat context of the two chatters might be different.

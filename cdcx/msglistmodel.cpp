@@ -10,6 +10,7 @@
 #include <QImage>
 #include <QColor>
 #include "msglistmodel.h"
+#include "uicolors.h"
 
 static int
 dwyco_get_attr(DWYCO_LIST l, int row, const char *col, DwOString& str_out)
@@ -96,7 +97,7 @@ msglist_model::data ( const QModelIndex & index, int role ) const
         DwOString str;
         if(dwyco_get_attr(msg_idx, index.row(), DWYCO_MSG_IDX_IS_SENT, str))
         {
-            return QVariant(QColor(Qt::green));
+            return QVariant(ui_green());
         }
         return QVariant();
     }

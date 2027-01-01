@@ -1,6 +1,13 @@
 # note: this is a kluge, hoping that zlib gets created first since it screws
 # around and creates some header files at build time (whoever decided this
 # was a good thing... sheesh)
+
+# toxcore is built from ../c-toxcore on iOS (the homebrew libs are macOS only).
+# This has to happen before toxd so the tox headers are available to it.
+if(IOS AND DWYCO_TOXCORE)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/tox-ios.cmake)
+endif()
+
 if(NOT ANDROID)
 add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/crypto8 ${CMAKE_CURRENT_BINARY_DIR}/bld/crypto8)
 add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/kazlib ${CMAKE_CURRENT_BINARY_DIR}/bld/kazlib)
@@ -14,6 +21,7 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/speexdsp-1.2.1 ${CMAKE_CURRENT_BINAR
 add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/pgm ${CMAKE_CURRENT_BINARY_DIR}/bld/pgm)
 add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/ppm ${CMAKE_CURRENT_BINARY_DIR}/bld/ppm)
 add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/gsm ${CMAKE_CURRENT_BINARY_DIR}/bld/gsm)
+add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/toxd ${CMAKE_CURRENT_BINARY_DIR}/bld/toxd)
 add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/cdc32 ${CMAKE_CURRENT_BINARY_DIR}/bld/cdc32)
 add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/uv ${CMAKE_CURRENT_BINARY_DIR}/bld/uv)
 add_subdirectory(${CMAKE_SOURCE_DIR}/../bld/vc ${CMAKE_CURRENT_BINARY_DIR}/bld/vc)

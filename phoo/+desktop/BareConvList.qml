@@ -18,12 +18,29 @@ Item {
     //anchors.fill: parent
     property bool multiselect_mode : false
     property var model
+    property string current_uid: ""
 
    signal uid_selected(string uid, string action)
 
     function star_fun(b) {
         console.log("convlist star")
         ConvListModel.pal_all_selected(b)
+    }
+
+    // the list view's currentIndex is just a row number; when the model
+    // re-sorts or rows are inserted/removed behind the scenes that row can
+    // become a different conversation. keep the highlight pinned to the
+    // conversation that is actually being displayed.
+    function sync_current_uid() {
+        if (current_uid === "")
+            return
+        var i = listView2.model.get_by_uid(current_uid)
+        if (i >= 0) {
+            if (listView2.currentIndex !== i)
+                listView2.currentIndex = i
+        } else if (listView2.currentIndex !== -1) {
+            listView2.currentIndex = -1
+        }
     }
 
    Component {
@@ -118,31 +135,41 @@ Item {
                            source: mi("ic_visibility_off_white_24dp.png")
                        }
                    }
-                   Rectangle {
-                       id: hidden
-                       width: .3 * ppic.height
-                       height: .3 * ppic.height
-                       anchors.right:parent.right
-                       anchors.top:parent.top
-                       visible: show_hidden && has_hidden
-                       z: 2
-                       radius: width
-                       color: "orange"
-                   }
-               }
+                    Rectangle {
+                        id: hidden
+                        width: .3 * ppic.height
+                        height: .3 * ppic.height
+                        anchors.right:parent.right
+                        anchors.top:parent.top
+                        visible: show_hidden && has_hidden
+                        z: 2
+                        radius: width
+                        color: "orange"
+                    }
+                 }
 
-               Text {
-                   // note: we don't censor the text on desktop, if they are already in your
-                   // list, being able to see the text is a little more important.
-                   text: display
-                   elide: Text.ElideRight
-                   clip: true
-                   Layout.alignment: Qt.AlignLeft
-                   Layout.fillWidth: true
-                   color: "white"
-                   font.weight: Font.Light
-                   font.pixelSize: applicationWindow1.font.pixelSize
-               }
+                ToxBadge {
+                    friendUid: uid
+                    Layout.minimumWidth: 14
+                    Layout.maximumWidth: 14
+                    Layout.minimumHeight: 14
+                    Layout.maximumHeight: 14
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
+                 Text {
+                    // note: we don't censor the text on desktop, if they are already in your
+                    // list, being able to see the text is a little more important.
+                    text: display
+                    elide: Text.ElideRight
+                    clip: true
+                    Layout.alignment: Qt.AlignLeft
+                    Layout.fillWidth: true
+                    color: "white"
+                    font.weight: Font.Light
+                    font.pixelSize: applicationWindow1.font.pixelSize
+                    renderType: Text.QtRendering
+                }
            }
            MouseArea {
                anchors.fill: drow
@@ -187,19 +214,31 @@ Item {
    Component.onCompleted: {
        model = ConvListModel
        bare_conv_list.uid_selected.connect(top_dispatch.uid_selected)
+       current_uid = top_dispatch.last_uid_selected
+       sync_current_uid()
    }
 
    onVisibleChanged: {
        multiselect_mode = false
+       sync_current_uid()
    }
 
    Connections {
        target: top_dispatch
        function onUid_selected(uid, action) {
-           var i
-           i = listView2.model.get_by_uid(uid)
-           listView2.currentIndex = i
+           bare_conv_list.current_uid = uid
+           bare_conv_list.sync_current_uid()
        }
+   }
+
+   Connections {
+       target: ConvListModel
+       function onLayoutChanged() { bare_conv_list.sync_current_uid() }
+       function onRowsInserted(parent, first, last) { bare_conv_list.sync_current_uid() }
+       function onRowsRemoved(parent, first, last) { bare_conv_list.sync_current_uid() }
+       function onRowsMoved(parent, start, end, destination, row) { bare_conv_list.sync_current_uid() }
+       function onModelReset() { bare_conv_list.sync_current_uid() }
+       function onDataChanged(topLeft, bottomRight, roles) { bare_conv_list.sync_current_uid() }
    }
    
    Rectangle {
@@ -212,9 +251,56 @@ Item {
        //visible: !show_grid.grid_checked
 
        model: ConvListModel
-       delegate: convlist_delegate
-       clip: true
-       highlight: Rectangle { z:3 ; color: primary_light; opacity: .3}
+        delegate: convlist_delegate
+        clip: true
+        section.property: "tox_section"
+        section.delegate: Rectangle {
+            id: sectionRoot
+            height: 24
+            visible: section !== ""
+            color: "#444444"
+
+            property string localToxUserStatus: core.tox_get_user_status()
+
+            Rectangle {
+                height: 1
+                color: "#666666"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+            }
+            Row {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 8
+                spacing: 6
+                Image {
+                    width: 16
+                    height: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    fillMode: Image.PreserveAspectFit
+                    source: {
+                        if (!core.tox_enabled) return "qrc:/new/prefix1/icons/tox-icon-purple.svg"
+                        if (localToxUserStatus === "busy") return "qrc:/new/prefix1/icons/tox-icon-red.svg"
+                        if (localToxUserStatus === "away") return "qrc:/new/prefix1/icons/tox-icon-orange.svg"
+                        return "qrc:/new/prefix1/icons/tox-icon-green.svg"
+                    }
+                }
+                Text {
+                    text: section
+                    color: "white"
+                    font.bold: true
+                    font.pixelSize: applicationWindow1.font.pixelSize
+                }
+            }
+            Connections {
+                target: core
+                function onTox_user_status_changed(status) {
+                    localToxUserStatus = status
+                }
+            }
+        }
+        highlight: Rectangle { z:3 ; color: primary_light; opacity: .3}
        highlightMoveDuration: 200
        highlightMoveVelocity: -1
        //spacing: 3

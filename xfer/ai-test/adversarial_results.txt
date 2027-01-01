@@ -1,0 +1,320 @@
+=== raw_connect_close mode=recv4 src=0 crc=None elapsed=0.00028514862060546875 ===
+timed_out: False
+client_note: connect+close
+LOG:
+2026/12/15 21:48:03 - (1187) nil nil nil didn't get sf material
+
+=== raw_garbage_100 mode=recv4 src=0 crc=None elapsed=0.0002677440643310547 ===
+timed_out: False
+client_note: sent 100 bytes
+LOG:
+2026/12/15 21:48:03 - (1188) nil nil nil didn't get sf material
+
+=== raw_garbage_64k mode=recv4 src=0 crc=None elapsed=0.00022077560424804688 ===
+timed_out: False
+client_note: sent 65536 bytes
+LOG:
+2026/12/15 21:48:03 - (1189) nil nil nil didn't get sf material
+
+=== raw_invalid_type_99 mode=recv4 src=0 crc=None elapsed=0.00023293495178222656 ===
+timed_out: False
+client_note: sent 2 bytes
+LOG:
+2026/12/15 21:48:04 - (1190) nil nil nil didn't get sf material
+
+=== raw_truncated_huge_str mode=recv4 src=0 crc=None elapsed=0.00033736228942871094 ===
+timed_out: False
+client_note: sent 19 bytes
+LOG:
+2026/12/15 21:48:04 - (1191) nil nil nil didn't get sf material
+
+=== raw_huge_str_30k mode=recv4 src=0 crc=None elapsed=0.00031185150146484375 ===
+timed_out: False
+client_note: sent 30009 bytes
+LOG:
+2026/12/15 21:48:04 - (1192) nil nil nil didn't get sf material
+
+SERVER_STDERR:
+12/15/2026 14:48:04 runtime warning: xfer_in hit memory limit
+
+=== raw_vec_11_nils mode=recv4 src=0 crc=None elapsed=0.0002627372741699219 ===
+timed_out: False
+client_note: sent 28 bytes
+LOG:
+2026/12/15 21:48:04 - (1193) nil nil nil didn't get sf material
+
+SERVER_STDERR:
+12/15/2026 14:48:04 runtime warning: xfer_in hit max_elements
+
+=== raw_deep_vec_4 mode=recv4 src=0 crc=None elapsed=0.0002930164337158203 ===
+timed_out: False
+client_note: sent 22 bytes
+LOG:
+2026/12/15 21:48:04 - (1194) nil nil nil didn't get sf material
+
+SERVER_STDERR:
+12/15/2026 14:48:04 runtime warning: xfer_in hit max_depth
+
+=== raw_nil_handshake mode=recv4 src=0 crc=None elapsed=0.00021576881408691406 ===
+timed_out: False
+client_note: sent 2 bytes
+=== raw_str_handshake mode=recv4 src=0 crc=None elapsed=0.0003743171691894531 ===
+timed_out: False
+client_note: sent 6 bytes
+LOG:
+2026/12/15 21:48:04 - (1196) nil nil nil user panic: can't do set operation on atomic (2)
+
+SERVER_STDERR:
+12/15/2026 14:48:04 runtime error: can't do set operation on atomic (2)
+
+=== raw_empty_vec_handshake mode=recv4 src=0 crc=None elapsed=0.0003960132598876953 ===
+timed_out: False
+client_note: sent 5 bytes
+LOG:
+2026/12/15 21:48:05 - (1197) nil nil nil user panic: key must be 16 bytes and iv 0 (for now)
+
+SERVER_STDERR:
+12/15/2026 14:48:05 runtime error: key must be 16 bytes and iv 0 (for now)
+
+=== raw_vec_huge_count_hdr mode=recv4 src=0 crc=None elapsed=0.00028896331787109375 ===
+timed_out: False
+client_note: sent 9 bytes
+LOG:
+2026/12/15 21:48:05 - (1198) nil nil nil didn't get sf material
+
+SERVER_STDERR:
+12/15/2026 14:48:05 runtime warning: xfer_in hit max_elements
+
+=== raw_str_len_digits_99 mode=recv4 src=0 crc=None elapsed=0.00023245811462402344 ===
+timed_out: False
+client_note: sent 9 bytes
+LOG:
+2026/12/15 21:48:05 - (1199) nil nil nil didn't get sf material
+
+=== raw_connect_idle_2s mode=recv4 src=0 crc=None elapsed=0.0002815723419189453 ===
+timed_out: False
+client_note: idle 2s then close
+LOG:
+2026/12/15 21:48:07 - (1200) nil nil nil didn't get sf material
+
+=== recv_int mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+=== recv_nil mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+=== recv_string mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+=== recv_empty_vec mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+=== recv_short_vec_file_only mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+LOG:
+2026/12/15 21:48:08 - (1209) nil nil nil user panic: can't do set operation on atomic (4)
+
+SERVER_STDERR:
+12/15/2026 14:48:08 runtime error: can't do set operation on atomic (4)
+
+=== recv_vec_bad_nested mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+LOG:
+2026/12/15 21:48:08 - (1211) nil nil nil bogus filename2
+
+=== recv_bad_fn_evil mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: bogus filename
+stimed: False
+LOG:
+2026/12/15 21:48:08 - (1213) nil nil nil bogus filename2
+
+=== recv_bad_fn_traversal mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: bogus filename
+stimed: False
+LOG:
+2026/12/15 21:48:08 - (1215) nil nil nil bogus filename2
+
+=== recv_bad_fn_ext mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: bogus filename
+stimed: False
+LOG:
+2026/12/15 21:48:08 - (1217) nil nil nil bogus filename2
+
+=== recv_bad_fn_upper mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: bogus filename
+stimed: False
+LOG:
+2026/12/15 21:48:09 - (1219) nil nil nil bogus filename2
+
+=== recv_negative_size mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: False
+expect_log: recv failed
+stimed: False
+LOG:
+2026/12/15 21:48:09 - (1221) bogus bogus 00000000000000000000.fle locked recv restart 8192
+2026/12/15 21:48:09 - (1221) bogus bogus 00000000000000000000.fle existing file bigger than filesize
+
+=== recv_size10_send_extra mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: recv file bigger than filesize
+stimed: False
+LOG:
+2026/12/15 21:48:09 - (1223) bogus bogus 00000000000000000000.fle got lock
+2026/12/15 21:48:09 - (1223) bogus bogus 00000000000000000000.fle recv file bigger than filesize
+2026/12/15 21:48:09 - (1223) bogus bogus 00000000000000000000.fle recv fail 0, 20, 10
+2026/12/15 21:48:09 - (1223) bogus bogus 00000000000000000000.fle recv fail 0, 20, 10
+2026/12/15 21:48:09 - (1223) bogus bogus 00000000000000000000.fle recv failed
+
+=== recv_oversize_declared mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: rejected too big
+stimed: False
+LOG:
+2026/12/15 21:48:09 - (1225) bogus bogus 00000000000000000000.fle got lock
+2026/12/15 21:48:09 - (1225) bogus bogus 00000000000000000000.fle rejected too big
+2026/12/15 21:48:09 - (1225) bogus bogus 00000000000000000000.fle got rejectok
+
+=== recv_existing_final_bigger mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: locked recv restart
+stimed: False
+LOG:
+2026/12/15 21:48:09 - (1227) bogus bogus 00000000000000000000.fle locked recv restart 8192
+2026/12/15 21:48:09 - (1227) bogus bogus 00000000000000000000.fle existing file bigger than filesize
+
+=== recv_existing_part_bigger mode=recv4 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: part file bigger than filesize
+stimed: False
+LOG:
+2026/12/15 21:48:09 - (1229) bogus bogus 00000000000000000000.fle part file bigger than filesize
+
+=== recv_deep_encrypted mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+SERVER_STDERR:
+12/15/2026 14:48:10 runtime warning: xfer_in hit max_depth
+
+=== recv_elems11_encrypted mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+SERVER_STDERR:
+12/15/2026 14:48:10 runtime warning: xfer_in hit max_elements
+
+=== recv_huge_str_encrypted mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+SERVER_STDERR:
+12/15/2026 14:48:10 runtime warning: xfer_in hit memory limit
+
+=== recv_raw_garbage_after_hs mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+=== recv_raw_int_after_hs mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+=== recv_raw_nil_after_hs mode=recv4 src=0 crc=0 elapsed=None ===
+stimed: False
+=== send_int mode=send3 src=0 crc=0 elapsed=None ===
+stimed: False
+=== send_nil mode=send3 src=0 crc=0 elapsed=None ===
+stimed: False
+=== send_string mode=send3 src=0 crc=0 elapsed=None ===
+stimed: False
+LOG:
+2026/12/15 21:48:11 - (1250) nil nil nil bogus filename
+
+=== send_empty_vec mode=send3 src=0 crc=0 elapsed=None ===
+stimed: False
+=== send_short_vec_file mode=send3 src=0 crc=0 elapsed=None ===
+stimed: False
+=== send_vec_fn_only mode=send3 src=0 crc=0 elapsed=None ===
+stimed: False
+=== send_vec_fn_0 mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: size 8192 off 0
+stimed: False
+LOG:
+2026/12/15 21:48:11 - (1262) nil nil 00000000000000000000.fle size 8192 off 0
+
+=== send_vec_fn_0_a mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: size 8192 off 0
+stimed: False
+LOG:
+2026/12/15 21:48:13 - (1265) bogus bogus 00000000000000000000.fle size 8192 off 0
+
+=== send_bad_fn_evil mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: bogus filename
+stimed: False
+LOG:
+2026/12/15 21:48:14 - (1268) bogus bogus nil bogus filename
+
+=== send_bad_fn_traversal mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: bogus filename
+stimed: False
+LOG:
+2026/12/15 21:48:14 - (1271) bogus bogus nil bogus filename
+
+=== send_bad_fn_upper mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: bogus filename
+stimed: False
+LOG:
+2026/12/15 21:48:14 - (1274) bogus bogus nil bogus filename
+
+=== send_negative_offset mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: file size bogus
+stimed: False
+LOG:
+2026/12/15 21:48:14 - (1277) bogus bogus 00000000000000000000.fle file size bogus size 8192 off -1
+
+=== send_offset_beyond_eof mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: using size 8192 instead of 999999
+stimed: False
+LOG:
+2026/12/15 21:48:14 - (1280) bogus bogus 00000000000000000000.fle using size 8192 instead of 999999
+2026/12/15 21:48:14 - (1280) bogus bogus 00000000000000000000.fle size 8192 off 8192
+2026/12/15 21:48:14 - (1280) bogus bogus 00000000000000000000.fle send done
+2026/12/15 21:48:14 - (1280) bogus bogus 00000000000000000000.fle got frok
+
+=== send_nonexistent_file mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: open read locked
+stimed: False
+LOG:
+2026/12/15 21:48:15 - (1282) bogus bogus 00000000000000000000.fle open read locked:No such file or directory
+
+=== send_file_too_large mode=send3 src=0 crc=0 elapsed=None ===
+expect_ok: True
+expect_log: file size bogus
+stimed: False
+LOG:
+2026/12/15 21:48:15 - (1284) bogus bogus 00000000000000000000.fle file size bogus size 314572801 off 0
+
+=== send_deep_encrypted mode=send3 src=0 crc=0 elapsed=None ===
+stimed: False
+SERVER_STDERR:
+12/15/2026 14:48:15 runtime warning: xfer_in hit max_depth
+
+=== send_huge_str_encrypted mode=send3 src=0 crc=0 elapsed=None ===
+stimed: False
+SERVER_STDERR:
+12/15/2026 14:48:15 runtime warning: xfer_in hit memory limit
+
+=== recv_forced_timeout_60s mode=recv4 src=0 crc=-15 elapsed=60.0056791305542 ===
+expect_ok: True
+expect_log: alarm
+stimed: False
+LOG:
+2026/12/15 21:48:15 - (1294) bogus bogus 00000000000000000000.fle got lock
+2026/12/15 21:49:15 - (1294) bogus bogus 00000000000000000000.fle alarm
+2026/12/15 21:49:15 - (1294) bogus bogus 00000000000000000000.fle recv fail 20, 20, 8192
+
+=== send_forced_timeout_60s mode=send3 src=0 crc=-15 elapsed=60.027790784835815 ===
+expect_ok: True
+expect_log: alarm
+stimed: False
+LOG:
+2026/12/15 21:48:15 - (1295) bogus bogus 00000000000000000000.fle size 8388608 off 0
+2026/12/15 21:49:15 - (1295) bogus bogus 00000000000000000000.fle alarm
+

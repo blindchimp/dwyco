@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import dwyco
 
 RowLayout {
     id: textfieldx
@@ -18,6 +19,7 @@ RowLayout {
     property alias inputMethodHints: textInput1.inputMethodHints
     property alias inputMask: textInput1.inputMask
     property alias acceptableInput: textInput1.acceptableInput
+    property alias validator: textInput1.validator
 
     property alias readOnly: textInput1.readOnly
     signal accepted()
@@ -28,6 +30,18 @@ RowLayout {
         Layout.alignment: Qt.AlignVCenter
         onAccepted: {
             textfieldx.accepted()
+        }
+
+        // the built-in editing menu is a vertical column that covers the text
+        // area. use a one-row bar above the field instead. opening it from the
+        // requested signal also stops the style's own menu from showing.
+        ContextMenu.menu: null
+        ContextMenu.onRequested: function(position) {
+            editBar.open()
+        }
+        TextEditingBar {
+            id: editBar
+            editor: textInput1
         }
     }
     Button {

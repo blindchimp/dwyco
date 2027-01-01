@@ -1,8 +1,18 @@
 set(DWYCO_APP "phoo")
 set(DWYCOBG 0)
+
+option(DWYCO_TOXCORE "Enable Toxcore support" ON)
+if(IOS)
+    set(DWYCO_TOXCORE OFF)
+endif()
+
+if(DWYCO_TOXCORE)
+    add_compile_definitions(DWYCO_TOXCORE)
+endif()
 add_compile_definitions(DWYCO_APP_NICENAME="Phoo")
 
 add_compile_definitions(VCCFG_FILE)
+add_compile_definitions($<$<CONFIG:Debug>:DWYCO_TRACE>)
 add_compile_definitions($<$<CONFIG:Debug>:DWYCO_DEBUG>)
 add_compile_definitions($<$<CONFIG:Debug>:DWYCO_APP_DEBUG>)
 set(VCCFG_COMP ${CMAKE_CURRENT_SOURCE_DIR}/../../${DWYCO_CONFDIR})
@@ -12,7 +22,9 @@ add_compile_definitions(
         DWYCO_VC_CONV
 )
 
+
 #add_compile_options(-fsanitize=undefined -fno-omit-frame-pointer)
+#add_compile_options(-fsanitize=address,undefined )
 
 if(NOT WIN32)
 set(CMAKE_CXX_COMPILER_LAUNCHER ccache)

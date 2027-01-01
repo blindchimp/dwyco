@@ -75,7 +75,6 @@
 
 DWYCO_SERVER_LIST Dwyco_server_list;
 void DWYCOCALLCONV dwyco_video_display(int ui_id, void *img, int cols, int rows, int depth);
-//void DWYCOCALLCONV dwyco_unregister(int id, const char *msg, int, void *);
 void DWYCOCALLCONV dwyco_call_appeared(int id, const char *name, const char *location, const char *uid, int len_uid, const char *call_type, int len_call_type);
 void DWYCOCALLCONV dwyco_call_appearance_died(int id);
 void DWYCOCALLCONV dwyco_call_accepted(int id, const char *name, const char *location, const char *uid, int len_uid, const char *call_type, int len_call_type);
@@ -675,7 +674,6 @@ int main(int argc, char *argv[])
 
 
     dwyco_set_video_display_callback(dwyco_video_display);
-    //dwyco_set_unregister_callback(dwyco_unregister);
     dwyco_set_emergency_callback(dwyco_emergency_callback);
     //dwyco_set_call_appearance_callback(dwyco_call_appeared);
     //dwyco_set_call_appearance_death_callback(dwyco_call_appearance_died);

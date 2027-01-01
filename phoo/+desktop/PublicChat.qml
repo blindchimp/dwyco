@@ -259,6 +259,18 @@ Page {
                 focus = visible
             }
         }
+
+        // the built-in editing menu is a vertical column that covers the text
+        // area. use a one-row bar above the field instead. opening it from the
+        // requested signal also stops the style's own menu from showing.
+        ContextMenu.menu: null
+        ContextMenu.onRequested: function(position) {
+            editBar.open()
+        }
+        TextEditingBar {
+            id: editBar
+            editor: textField1
+        }
     }
     
     Button {

@@ -83,14 +83,54 @@ enum dwyco_sys_event {
     SE_IDENT_TO_UID,
 
     SE_SERVER_ATTR,
+
+    SE_TOX_FRIEND_REQUEST,
+    SE_TOX_MESSAGE,
+    SE_TOX_READ_RECEIPT,
+    SE_TOX_FRIEND_STATUS,
+    SE_TOX_FRIEND_NAME,
+    SE_TOX_FILE_REQUEST,
+    SE_TOX_FILE_CHUNK,
+    SE_TOX_SELF_CONNECTION_STATUS,
+    SE_TOX_READY,
+    SE_TOX_CRASHED,
+    SE_TOX_TYPING,
+    SE_TOX_FRIEND_USER_STATUS,
+    SE_TOX_AVATAR,
+    // another device in the group signed in with the tox identity this
+    // device was running, so this device stood down. carries no arguments.
+    SE_TOX_DISABLED_BY_REMOTE,
+    // a sync connection was rejected because the remote device's group
+    // hash or schema version did not match ours. carries the offending
+    // remote uid and a detail string.
+    SE_SYNC_SCHEMA_MISMATCH,
+
+    // incoming direct attachment transfer (not a server download)
+    SE_MSG_ATTACHMENT_RECEIVE_START,
+    SE_MSG_ATTACHMENT_RECEIVE_STATUS,
+    SE_MSG_ATTACHMENT_RECEIVE_OK,
+    SE_MSG_ATTACHMENT_RECEIVE_FAILED,
+
+    // a tox friend changed their status message
+    SE_TOX_FRIEND_STATUS_MESSAGE,
 };
 
 // at this point, the id can be a uid or a mid
 void se_emit(enum dwyco_sys_event cmd, const vc &uid);
+void se_emit(enum dwyco_sys_event cmd, const vc &a1, const vc &a2);
+// map_uid controls whether a1 (typically a uid) is mapped to its group
+// representative. pass false to preserve the actual device uid.
+void se_emit(enum dwyco_sys_event cmd, const vc &a1, const vc &a2, bool map_uid);
+void se_emit(enum dwyco_sys_event cmd, const vc &a1, const vc &a2, const vc &a3);
+void se_emit(enum dwyco_sys_event cmd, const vc &a1, const vc &a2, const vc &a3, const vc &a4);
 void se_emit_msg(enum dwyco_sys_event cmd, const DwString &qid, const vc &uid);
 void se_emit_msg(enum dwyco_sys_event cmd, const vc &qid, const vc &uid);
 void se_emit_msg_status(const DwString &qid, const vc &ruid, const DwString &msg, int percent);
 void se_emit_msg_progress(const DwString &mid, const vc &ruid, const DwString &msg, int percent);
+void se_emit_incoming_attachment_start(const vc &uid, const vc &xfer_id, const vc &display_name);
+void se_emit_incoming_attachment_status(const vc &uid, const vc &xfer_id, const vc &display_name, int percent);
+void se_emit_incoming_attachment_ok(const vc &uid, const vc &xfer_id, const vc &display_name);
+void se_emit_incoming_attachment_failed(const vc &uid, const vc &xfer_id, const vc &display_name);
 void se_emit_msg_pull_ok(const vc &mid, const vc &uid);
 void se_emit_msg_tag_change(const vc &mid, const vc &uid);
 void se_emit_join(const vc &gname, int res);

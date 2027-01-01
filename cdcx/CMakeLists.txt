@@ -42,7 +42,7 @@ DWYCO_QT6
 toAscii=toLatin1
 #NO_DWYCO_AUDIO
 #LEAK_CLEANUP
-DWYCO_NICE_VERSION=\"4.329\"
+DWYCO_NICE_VERSION=\"4.400\"
 )
 include_directories(
 ./dllwin ../bld/qt6drv ../bld/dwcls .
@@ -118,6 +118,7 @@ qt_add_executable(CDC-X
 )
 
 set(BASELIBS
+    toxd
     cdc32
     vc
     crypto8
@@ -135,6 +136,7 @@ set(BASELIBS
     uv
     miniupnpc
     Qt6::Widgets
+    jhead
 Qt6::Network
 Qt6::Multimedia
 Qt6::WebEngineCore

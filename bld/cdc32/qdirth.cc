@@ -189,10 +189,12 @@ void
 dirth_dead_channel_cleanup(int chan)
 {
     const QckDone *wp;
+    int n = 0;
     dwlista_foreach_peek(wp, Waitq)
     {
         if(wp->channel == chan)
         {
+            ++n;
             vc resp(VC_VECTOR);
             resp.append(wp->type.response_type());
             // note: rest of response will look like
@@ -202,6 +204,8 @@ dirth_dead_channel_cleanup(int chan)
             Response_q.append(resp);
         }
     }
+    if(n > 0)
+        GRTLOG("dead chan %d fabricated %d errors", chan, n);
 }
 
 // when canceling a server operation, call this function
@@ -282,6 +286,7 @@ dirth_poll_response()
             // makes me think it is due to some sporadic network issue.
             // so instead of crashing, just drop the response
             //oopanic("debug proto fail");
+            GRTLOG("dropping malformed response", 0, 0);
             continue;
         }
         if(find_in_q(v, Waitq))
@@ -530,7 +535,7 @@ dirth_send_get2(vc id, vc which, QckDone d)
 }
 
 void
-dirth_send_store(vc id, vc recipients, vc msg, vc no_group, vc no_self, QckDone d)
+dirth_send_store(vc id, vc recipients, vc msg, vc no_group, vc no_self, vc idempotency_key, QckDone d)
 {
     QckMsg m;
 
@@ -541,6 +546,8 @@ dirth_send_store(vc id, vc recipients, vc msg, vc no_group, vc no_self, QckDone 
     m[QSTORE_MSG] = msg;
     m[QSTORE_NO_GROUP] = no_group;
     m[QSTORE_NO_SELF] = no_self;
+    if(!idempotency_key.is_nil())
+        m[QSTORE_IDEMPOTENCY_KEY] = idempotency_key;
     if(recipients.num_elems() == 1)
     {
         vc port;

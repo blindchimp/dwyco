@@ -23,6 +23,7 @@
 #include "qdirth.h"
 #include "qmsg.h"
 #include "backandroid.h"
+#include "toxbridge.h"
 #include <thread>
 #include <future>
 #include <chrono>
@@ -68,6 +69,20 @@ static int New_msg;
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, (msg), __VA_ARGS__)
 #define ALOGE(msg, ...) \
     __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, (msg), __VA_ARGS__)
+#elif defined(DWYCO_IOS) && defined(DW_IOS_LOG)
+#include <os/log.h>
+#define LOG_TAG "dwyco-bg"
+#define ALOGI(msg, ...) do { \
+    char _albuf[2048]; \
+    snprintf(_albuf, sizeof(_albuf), msg, ##__VA_ARGS__); \
+    os_log(OS_LOG_DEFAULT, "%{public}s", _albuf); \
+} while (0)
+#define ALOGE(msg, ...) do { \
+    char _albuf[2048]; \
+    snprintf(_albuf, sizeof(_albuf), msg, ##__VA_ARGS__); \
+    os_log_error(OS_LOG_DEFAULT, "%{public}s", _albuf); \
+} while (0)
+#pragma clang diagnostic ignored "-Wformat-extra-args"
 #else
 #define ALOGI(msg, ...)
 #define ALOGE(msg, ...)
@@ -483,7 +498,7 @@ int
 do_android_backup()
 {
     GRTLOG("backup start", 0, 0);
-    android_backup();
+    unified_backup("aback.sql", 0, 24);
     GRTLOG("backup done", 0, 0);
     return 0;
 }
@@ -855,7 +870,8 @@ dwyco_background_processing(int port, int exit_if_outq_empty, const char *sys_pf
                 spin || // service_channels wants us to spin
                 Response_q.num_elems() > 0 || // we have items that need processing now
                 MMChannel::any_ctrl_q_pending() || // we have ctrl messages waiting to send
-                dwyco::sproto::any_quick_transitions()
+                dwyco::sproto::any_quick_transitions() ||
+                dwyco::tox_bridge_is_active()
                 //|| SimpleSocket::any_waiting_for_write() // we are waiting to write/connect to some socket
                 )
         {
@@ -903,7 +919,7 @@ dwyco_background_processing(int port, int exit_if_outq_empty, const char *sys_pf
             if(asock.socket_local_addr() == res[i]->socket_local_addr())
             {
                 GRTLOG("req to exit", 0, 0);
-                ALOGI("post sleep exit", 0);
+                ALOGI("post sleep exit");
                 goto out;
             }
         }
@@ -982,7 +998,7 @@ out:
         dwyco_suspend();
 #endif
 
-        ALOGI("exit thread", 0);
+        ALOGI("exit thread");
     }
     else
     {
@@ -996,11 +1012,13 @@ out:
         dwyco_set_login_result_callback(0);
         dwyco_set_system_event_callback(0);
         dwyco_bg_exit();
-        ALOGI("exit proc", 0);
+        ALOGI("exit proc");
     }
 #ifndef ANDROID
     clean_cruft();
-    weekly_trash_empty();
+    debug_trash_empty();
+#else
+    empty_trash();
 #endif
     //exit(0);
     return 0;
@@ -1246,7 +1264,8 @@ dwyco_background_sync(int port, const char *sys_pfx, const char *user_pfx, const
             spin || // service_channels wants us to spin
             Response_q.num_elems() > 0 || // we have items that need processing now
             MMChannel::any_ctrl_q_pending() || // we have ctrl messages waiting to send
-            dwyco::sproto::any_quick_transitions()
+            dwyco::sproto::any_quick_transitions() ||
+            dwyco::tox_bridge_is_active()
             //|| SimpleSocket::any_waiting_for_write() // we are waiting to write/connect to some socket
             )
         {
@@ -1309,7 +1328,9 @@ out:
     dwyco_bg_exit();
 #ifndef ANDROID
     clean_cruft();
-    weekly_trash_empty();
+    debug_trash_empty();
+#else
+    empty_trash();
 #endif
     //exit(0);
     return 0;
