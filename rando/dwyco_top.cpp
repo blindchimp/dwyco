@@ -3287,16 +3287,12 @@ DwycoCore::send_simple_cam_pic(QString recipient, QString msg, QString filename)
 
     QByteArray revhelp;
     {
-    QFile df(dest);
-    if(!df.open(QFile::ReadOnly))
+    QByteArray res;
+    if(!file_hash_v2(dest, res))
+    {
+        QFile::remove(dest);
         return 0;
-    char buf[4096];
-    int len = df.read(buf, sizeof(buf));
-    QCryptographicHash ch(QCryptographicHash::Sha1);
-    QByteArrayView b(buf, len);
-    ch.addData(b);
-
-    QByteArray res = ch.result();
+    }
     res = res.toHex();
     revhelp = QString("{\"hash\" : \"%1\", \"review\" : \"nope\"}").arg(QString(res)).toLatin1();
     }

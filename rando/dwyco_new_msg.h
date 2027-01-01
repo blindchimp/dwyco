@@ -29,5 +29,7 @@ void clear_unviewed_except_for_uid(const QByteArray&);
 void load_inbox_tags_to_unviewed(QSet<QByteArray>&);
 void load_to_hash(const QByteArray& uid, const QByteArray& mid);
 QByteArray json_txt_from_msg_text(const QByteArray& txt);
+bool file_hash_v2(const QByteArray& filename, QByteArray& hash_out);
+bool mid_hash_v2(const QByteArray& mid, QByteArray& hash_out);
 
 #endif

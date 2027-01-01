@@ -17,9 +17,9 @@ option(DW_IOS_LOG "Enable iOS debug logging" ON)
 if(DW_IOS_LOG)
     add_compile_definitions(DW_IOS_LOG)
 endif()
-set(RANDO_VERSION "4.330")
+set(RANDO_VERSION "4.331")
 set(RANDO_VERSION_NAME ${RANDO_VERSION})
-set(RANDO_VERSION_CODE 3000191)
+set(RANDO_VERSION_CODE 3000193)
 set(QT_ANDROID_TARGET_SDK_VERSION 36)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/../${DWYCO_CONFDIR}/conf.cmake)
@@ -49,7 +49,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui StateMachine QuickControls2Materia
 # for the main abi being built. the other 3 abi's end up with empty QT_VERSION
 # strings. so we just hard code it for now.
 if(ANDROID)
-   set(QT_VERSION "6.11.2")
+   set(QT_VERSION "6.12.1")
 else()
 execute_process(COMMAND ${QT_QMAKE_EXECUTABLE} -query QT_VERSION OUTPUT_VARIABLE QT_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
 endif()
