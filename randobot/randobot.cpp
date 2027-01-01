@@ -6,6 +6,8 @@
 ; You can obtain one at https://mozilla.org/MPL/2.0/.
 */
 #include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +36,23 @@ static const char *Botfiles;
 static SimpleSql *Iplog;
 static int Throttle = 3;
 static int Freebie_interval = 300;
+
+static void
+log_msg(const char *fmt, ...)
+{
+    time_t now = time(0);
+    struct tm tm_buf;
+    localtime_r(&now, &tm_buf);
+    char tbuf[32];
+    strftime(tbuf, sizeof(tbuf), "%Y-%m-%d %H:%M:%S", &tm_buf);
+    fprintf(stderr, "%s randobot[%d]: ", tbuf, (int)getpid());
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
 
 // note: instead of using qt database stuff, we'll just the
 // internal database stuff in cdc32 since we are statically linking
@@ -730,52 +749,183 @@ do_freebie(vc huid)
 }
 
 
+static const qint64 HASH2_SMALL_THRESHOLD = 8192;
+static const int HASH2_WINDOW_SIZE = 1024;
+
+static void
+hash2_add_size(QCryptographicHash& h, qint64 sz)
+{
+    quint64 usz = (quint64)sz;
+    char le[8];
+    for(int i = 0; i < 8; ++i)
+    {
+        le[i] = (char)((usz >> (8 * i)) & 0xff);
+    }
+    h.addData(le, 8);
+}
+
+static void
+hash2_sample_offsets(qint64 sz, qint64 offsets[5])
+{
+    offsets[0] = 0;
+    offsets[1] = sz / 4;
+    offsets[2] = sz / 2;
+    offsets[3] = (sz * 3) / 4;
+    offsets[4] = sz - HASH2_WINDOW_SIZE;
+}
+
+// v2 attachment hash (Option 1: 8-byte little-endian file size + strided
+// sample windows, SHA-256). Must match the client implementation byte-for-byte.
 QByteArray
-fnhash(const char *fn)
+fnhash2(const char *fn)
 {
     QByteArray afn(Botfiles);
     afn += "/";
     afn += fn;
 
-
     int fd = open(afn.constData(), O_RDONLY);
     if(fd == -1)
         return "";
-    char buf[4096];
-    int n = read(fd, buf, sizeof(buf));
-    if(n == -1)
+    struct stat st;
+    if(fstat(fd, &st) == -1 || st.st_size < 0)
     {
         close(fd);
         return "";
     }
-    close(fd);
+    qint64 sz = (qint64)st.st_size;
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    hash2_add_size(h, sz);
 
-    QCryptographicHash h(QCryptographicHash::Sha1);
-    h.addData(buf, n);
+    auto read_exact = [fd](qint64 off, char *buf, int len) -> bool {
+        if(lseek(fd, (off_t)off, SEEK_SET) == (off_t)-1)
+            return false;
+        int total = 0;
+        while(total < len)
+        {
+            ssize_t n = read(fd, buf + total, len - total);
+            if(n <= 0)
+                return false;
+            total += (int)n;
+        }
+        return true;
+    };
+
+    if(sz <= HASH2_SMALL_THRESHOLD)
+    {
+        if(sz > 0)
+        {
+            char buf[HASH2_SMALL_THRESHOLD];
+            if(!read_exact(0, buf, (int)sz))
+            {
+                close(fd);
+                return "";
+            }
+            h.addData(buf, (int)sz);
+        }
+    }
+    else
+    {
+        qint64 offsets[5];
+        hash2_sample_offsets(sz, offsets);
+        char buf[HASH2_WINDOW_SIZE];
+        for(int i = 0; i < 5; ++i)
+        {
+            if(!read_exact(offsets[i], buf, HASH2_WINDOW_SIZE))
+            {
+                close(fd);
+                return "";
+            }
+            h.addData(buf, HASH2_WINDOW_SIZE);
+        }
+    }
+    close(fd);
+    return h.result().toHex();
+}
+
+QByteArray
+midhash2(const QByteArray& mid)
+{
+    long fsz = 0;
+    if(!dwyco_file_zap_size(mid.constData(), &fsz) || fsz < 0)
+        return "";
+    qint64 sz = (qint64)fsz;
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    hash2_add_size(h, sz);
+
+    if(sz <= HASH2_SMALL_THRESHOLD)
+    {
+        if(sz > 0)
+        {
+            const char *buf = 0;
+            int len = 0;
+            if(!dwyco_copy_out_file_zap_buf_at(mid.constData(), 0, &buf, &len, (int)sz))
+                return "";
+            bool ok = (len == (int)sz);
+            if(ok)
+                h.addData(buf, len);
+            dwyco_free_array((char *)buf);
+            if(!ok)
+                return "";
+        }
+    }
+    else
+    {
+        qint64 offsets[5];
+        hash2_sample_offsets(sz, offsets);
+        for(int i = 0; i < 5; ++i)
+        {
+            const char *buf = 0;
+            int len = 0;
+            if(!dwyco_copy_out_file_zap_buf_at(mid.constData(), (long)offsets[i], &buf, &len, HASH2_WINDOW_SIZE))
+                return "";
+            bool ok = (len == HASH2_WINDOW_SIZE);
+            if(ok)
+                h.addData(buf, len);
+            dwyco_free_array((char *)buf);
+            if(!ok)
+                return "";
+        }
+    }
     return h.result().toHex();
 }
 
 void
-update_hashes()
+update_hashes(bool all_rows)
 {
     try {
         D->start_transaction();
 
-        vc res = D->sql_simple("select filename, hash from randos");
+        vc res = all_rows
+            ? D->sql_simple("select filename, hash from randos")
+            : D->sql_simple("select filename, hash from randos where hash is null or length(hash) != 64");
         for(int i = 0; i < res.num_elems(); ++i)
         {
             vc fn = res[i][0];
             vc hash = res[i][1];
 
-            QByteArray h = fnhash(fn);
+            QByteArray h = fnhash2(fn);
             if(h.length() == 0)
-                continue;
-            if(h != (const char *)hash)
             {
-                D->sql_simple("update randos set hash = ?2 where hash = ?1", hash, h.constData());
+                log_msg("WARN: update_hashes failed to hash file=%s, skipping", (const char *)fn);
+                continue;
+            }
+            if(!hash.is_nil() && h == (const char *)hash)
+                continue;
+            vc exists = D->sql_simple("select 1 from randos where hash = ?1", h.constData());
+            if(exists.num_elems() != 0)
+            {
+                log_msg("WARN: update_hashes duplicate hash=%s for file=%s, skipping", h.constData(), (const char *)fn);
+                continue;
+            }
+            D->sql_simple("update randos set hash = ?2 where filename = ?1", fn, h.constData());
+            if(!hash.is_nil() && hash.type() == VC_STRING)
+            {
                 D->sql_simple("update sent_to set hash = ?2 where hash = ?1", hash, h.constData());
+                D->sql_simple("update sent_freebie set hash = ?2 where hash = ?1", hash, h.constData());
                 D->sql_simple("update recv_loc set hash = ?2 where hash = ?1", hash, h.constData());
+                D->sql_simple("update recv_loc2 set hash = ?2 where hash = ?1", hash, h.constData());
                 D->sql_simple("update sent_geo set hash = ?2 where hash = ?1", hash, h.constData());
+                D->sql_simple("update sent_geo2 set hash = ?2 where hash = ?1", hash, h.constData());
             }
         }
 
@@ -783,6 +933,7 @@ update_hashes()
     }
     catch(...)
     {
+        log_msg("ERROR: update_hashes failed, rolling back");
         D->rollback_transaction();
     }
 
@@ -876,10 +1027,7 @@ main(int argc, char *argv[])
     if(!D->init())
         exit(1);
     D->set_cache_size(10000);
-    if(Reviewer_only)
-    {
-        update_hashes();
-    }
+    update_hashes(Reviewer_only != 0);
     time_t last_db_check = time(0);
 
     while(1)
@@ -1008,24 +1156,23 @@ main(int argc, char *argv[])
             actual_b += b;
             dwyco_copy_out_file_zap2(mid.constData(), actual_b.constData());
 
-            // mobile devices have a hard time hashing a lot of multi-MB
-            // image data, so just hash the first 4k or so (which is ok since
-            // we are limiting people to stuff captured from camera)
-            QByteArray hash;
+            // v2 attachment hash (size + strided sample windows, SHA-256)
+            QByteArray hash = midhash2(mid);
+            if(hash.isEmpty())
+                hash = fnhash2(b.constData());
+            if(hash.isEmpty())
             {
-                const char *buf;
-                int len_buf = 0;
-
-                dwyco_copy_out_file_zap_buf2(mid.constData(), &buf, &len_buf, 4096);
-                QCryptographicHash h(QCryptographicHash::Sha1);
-                h.addData(buf, len_buf);
-                hash = h.result().toHex();
-                dwyco_free_array((char *)buf);
+                log_msg("ERROR: failed to compute hash2 for mid=%s file=%s, dropping",
+                        mid.constData(), actual_b.constData());
+                unlink(actual_b.constData());
+                HANDLE_MSG(mid);
+                continue;
             }
 
             vc res = D->sql_simple("select 1 from randos where hash = ?1", vc(hash.constData()));
             if(res.num_elems() != 0)
             {
+                unlink(actual_b.constData());
                 send_reply_to(uid, "Sorry, already seen that one, please send some new content for me to use.");
                 HANDLE_MSG(mid);
                 continue;

@@ -1512,6 +1512,9 @@ int DWYCOEXPORT
 dwyco_copy_out_file_zap_buf2(const char *msg_id, const char **buf_out, int *buf_len_out, int max);
 
 int DWYCOEXPORT
+dwyco_copy_out_file_zap_buf_at(const char *msg_id, long offset, const char **buf_out, int *buf_len_out, int max);
+
+int DWYCOEXPORT
 dwyco_copy_out_qd_file_zap(DWYCO_SAVED_MSG_LIST m, const char *dst_filename);
 
 int DWYCOEXPORT
