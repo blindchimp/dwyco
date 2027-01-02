@@ -309,8 +309,8 @@ uid_due_randos()
 
     // list of all uids that have sent something in, but never received anything
     D->sql_simple("insert into res select from_uid,c1.cr from c1 where from_uid not in (select to_uid from c2);");
-    //D->sql_simple("drop table c1");
-    //D->sql_simple("drop table c2");
+    D->sql_simple("drop table c1");
+    D->sql_simple("drop table c2");
 
     // users getting a grace-period
     // we aren't too worried if something happens later that causes the message
@@ -318,8 +318,8 @@ uid_due_randos()
     D->sql_simple("insert into res select uid, 0 from grace where sent = 0");
     D->sql_simple("update grace set sent = 1 where sent = 0");
     res = D->sql_simple("select * from res");
-    //D->sql_simple("drop table res");
-    D->rollback_transaction();
+    D->sql_simple("drop table res");
+    D->commit_transaction();
     }
     catch(...)
     {
