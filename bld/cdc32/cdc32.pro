@@ -21,7 +21,7 @@ $${VCCFG_COMP} \
 ../vorbis112/include \
 ../uv/include \
 ../toxd \
-../miniupnp/miniupnp-master/miniupnpc
+../miniupnp/miniupnp-master/miniupnpc/include
 
 linux-*: INCLUDEPATH += ../v4lcap
 

@@ -196,7 +196,7 @@ $(LOCAL_PATH)/../speexdsp-1.2.1/include \
 $(LOCAL_PATH)/../theora/include \
 $(LOCAL_PATH)/../ogg/include \
 $(LOCAL_PATH)/../vorbis/include \
-$(LOCAL_PATH)/../miniupnp/miniupnp-master/miniupnpc \
+$(LOCAL_PATH)/../miniupnp/miniupnp-master/miniupnpc/include \
 $(LOCAL_PATH)/../uv/include \
 $(APP_PROJECT_PATH)
 

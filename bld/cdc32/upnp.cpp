@@ -87,26 +87,32 @@ do_upnp(int natport1, int natport2, int local_port1, int local_port2)
     struct UPNPUrls urls;
     struct IGDdatas data;
     char lanaddr[64] = "unset";
+    char wanaddr[64] = "unset";
 
-    i = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr));
+    i = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr),
+                         wanaddr, sizeof(wanaddr));
     freeUPNPDevlist(devlist);
 
     switch(i) {
-    case 1:
+    case UPNP_CONNECTED_IGD:
         GRTLOG("Found valid IGD : %s", urls.controlURL, 0);
         break;
-    case 2:
+    case UPNP_PRIVATEIP_IGD:
+        GRTLOG("Found valid IGD with private WAN ip : %s", urls.controlURL, 0);
+        break;
+    case UPNP_DISCONNECTED_IGD:
         GRTLOG("Found a (not connected?) IGD : %s", urls.controlURL, 0);
         break;
-    case 3:
+    case UPNP_UNKNOWN_DEVICE:
         GRTLOG("UPnP device found. Is it an IGD ? : %s", urls.controlURL, 0);
         break;
     default:
         GRTLOG("Found device (igd ?) : %s", urls.controlURL, 0);
     }
     GRTLOG("Local LAN ip address : %s", lanaddr, 0);
+    GRTLOG("WAN ip address : %s", wanaddr, 0);
 
-    if(!(i == 1 || i == 2))
+    if(!(i == UPNP_CONNECTED_IGD || i == UPNP_PRIVATEIP_IGD || i == UPNP_DISCONNECTED_IGD))
         return 0;
 
     int r;
